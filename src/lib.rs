@@ -1,3 +1,5 @@
+mod json;
+
 use satteri_arena::{Arena, Hast, Mdast};
 use satteri_ast::{convert, hast};
 use satteri_pulldown_cmark::{arena_build, Options};
@@ -7,9 +9,37 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 pub struct MdastArena(Arena<Mdast>);
 
+#[wasm_bindgen]
+impl MdastArena {
+    /// satteri の MdastReader が読める生バイナリバッファを返す。
+    pub fn to_buffer(&self) -> Vec<u8> {
+        self.0.to_raw_buffer()
+    }
+
+    /// MDAST ツリーを unist 互換 JSON 文字列に変換する。
+    pub fn to_json(&self) -> Result<String, JsValue> {
+        let v = json::serialize_mdast(&self.0, 0);
+        serde_json::to_string(&v).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+}
+
 /// HAST アリーナの不透明ハンドル。JS 側には opaque object として見える。
 #[wasm_bindgen]
 pub struct HastArena(Arena<Hast>);
+
+#[wasm_bindgen]
+impl HastArena {
+    /// satteri の HastReader が読める生バイナリバッファを返す。
+    pub fn to_buffer(&self) -> Vec<u8> {
+        self.0.to_raw_buffer()
+    }
+
+    /// HAST ツリーを unist 互換 JSON 文字列に変換する。
+    pub fn to_json(&self) -> Result<String, JsValue> {
+        let v = json::serialize_hast(&self.0, 0);
+        serde_json::to_string(&v).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+}
 
 /// Markdown → MDAST アリーナ。
 #[wasm_bindgen]

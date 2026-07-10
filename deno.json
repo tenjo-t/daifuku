@@ -1,5 +1,7 @@
 {
+  "nodeModulesDir": "auto",
   "tasks": {
-    "build:js": "wasm-pack build --target web --release"
+    "build:js": "wasm-pack build --target web --release",
+    "bench": "deno bench --allow-read --allow-env --allow-ffi benchmarks/bench.ts"
   }
 }

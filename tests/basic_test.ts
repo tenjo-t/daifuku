@@ -70,3 +70,51 @@ Deno.test("各段階が独立して呼び出せる", () => {
 
   assertStringIncludes(html, "<em>world</em>");
 });
+
+// ---- to_json テスト ----
+
+Deno.test("MdastArena.to_json() が unist 互換ツリーを返す", () => {
+  using mdast = markdown_to_mdast("# Hello\n\nworld");
+  const tree = JSON.parse(mdast.to_json());
+
+  assertEquals(tree.type, "root");
+  assertEquals(tree.children[0].type, "heading");
+  assertEquals(tree.children[0].depth, 1);
+  assertEquals(tree.children[0].children[0].type, "text");
+  assertEquals(tree.children[0].children[0].value, "Hello");
+});
+
+Deno.test("HastArena.to_json() が unist 互換ツリーを返す", () => {
+  using mdast = markdown_to_mdast("**bold**");
+  using hast = mdast_to_hast(mdast);
+  const tree = JSON.parse(hast.to_json());
+
+  assertEquals(tree.type, "root");
+  // <p><strong>bold</strong></p>
+  const p = tree.children[0];
+  assertEquals(p.type, "element");
+  assertEquals(p.tagName, "p");
+  const strong = p.children[0];
+  assertEquals(strong.type, "element");
+  assertEquals(strong.tagName, "strong");
+  assertEquals(strong.children[0].type, "text");
+  assertEquals(strong.children[0].value, "bold");
+});
+
+Deno.test("to_json() でリンクの url と title が取れる", () => {
+  using mdast = markdown_to_mdast('[text](https://example.com "title")');
+  const tree = JSON.parse(mdast.to_json());
+  const link = tree.children[0].children[0]; // root > paragraph > link
+  assertEquals(link.type, "link");
+  assertEquals(link.url, "https://example.com");
+  assertEquals(link.title, "title");
+});
+
+Deno.test("to_json() でコードブロックの lang と value が取れる", () => {
+  using mdast = markdown_to_mdast("```rust\nfn main() {}\n```");
+  const tree = JSON.parse(mdast.to_json());
+  const code = tree.children[0]; // root > code
+  assertEquals(code.type, "code");
+  assertEquals(code.lang, "rust");
+  assertStringIncludes(code.value, "fn main()");
+});
