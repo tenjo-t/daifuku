@@ -3,6 +3,7 @@ import init, {
   markdown_to_mdast,
   mdast_to_hast,
 } from "../pkg/daifuku.js";
+import { materializeMdastTree } from "../arena-reader.ts";
 import { unified } from "npm:unified";
 import remarkParse from "npm:remark-parse";
 import remarkRehype from "npm:remark-rehype";
@@ -132,6 +133,11 @@ function daifuku_mdast_json(md: string): unknown {
   return JSON.parse(mdast.to_json());
 }
 
+function daifuku_mdast_buf(md: string): unknown {
+  using mdast = markdown_to_mdast(md);
+  return materializeMdastTree(mdast.to_buffer());
+}
+
 function daifuku_hast_json(md: string): unknown {
   using mdast = markdown_to_mdast(md);
   using hast = mdast_to_hast(mdast);
@@ -153,8 +159,9 @@ for (const [label, input] of [
   [G_MEDIUM, MEDIUM],
   [G_LARGE,  LARGE],
 ] as [string, string][]) {
-  Deno.bench({ name: "daifuku → html",      group: label, baseline: true }, () => { daifuku_html(input); });
+  Deno.bench({ name: "daifuku → html",       group: label, baseline: true }, () => { daifuku_html(input); });
   Deno.bench({ name: "daifuku → mdast+json", group: label },               () => { daifuku_mdast_json(input); });
+  Deno.bench({ name: "daifuku → mdast+buf",  group: label },               () => { daifuku_mdast_buf(input); });
   Deno.bench({ name: "daifuku → hast+json",  group: label },               () => { daifuku_hast_json(input); });
   Deno.bench({ name: "remark  → html",       group: label },               () => { remark_html(input); });
   Deno.bench({ name: "satteri → html",       group: label },               () => { satteri_html(input); });

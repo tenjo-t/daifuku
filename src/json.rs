@@ -12,12 +12,6 @@ fn opt_str_mdast(arena: &Arena<Mdast>, sr: StringRef) -> Value {
     }
 }
 
-// MDAST の Text/Html/InlineCode などソース位置から値を取る
-fn src_value(arena: &Arena<Mdast>, node_id: u32) -> String {
-    let node = arena.get_node(node_id);
-    let src = arena.source();
-    src[node.start_offset as usize..node.end_offset as usize].to_string()
-}
 
 fn mdast_children(arena: &Arena<Mdast>, node_id: u32) -> Vec<Value> {
     arena
@@ -70,13 +64,13 @@ pub fn serialize_mdast(arena: &Arena<Mdast>, node_id: u32) -> Value {
         6 => {
             let d = mdast::decode_list_item_data(data);
             let checked: Value = match d.checked {
-                1 => Value::Bool(false),
-                2 => Value::Bool(true),
+                0 => Value::Bool(false),
+                1 => Value::Bool(true),
                 _ => Value::Null,
             };
             json!({ "type": "listItem", "spread": d.spread, "checked": checked, "children": mdast_children(arena, node_id) })
         }
-        7 => json!({ "type": "html", "value": src_value(arena, node_id) }),
+        7 => json!({ "type": "html", "value": arena.get_str(mdast::decode_string_ref_data(data)) }),
         8 => {
             let d = mdast::decode_code_data(data);
             json!({
@@ -96,10 +90,10 @@ pub fn serialize_mdast(arena: &Arena<Mdast>, node_id: u32) -> Value {
                 "label": opt_str_mdast(arena, d.label),
             })
         }
-        10 => json!({ "type": "text", "value": src_value(arena, node_id) }),
+        10 => json!({ "type": "text", "value": arena.get_str(mdast::decode_string_ref_data(data)) }),
         11 => json!({ "type": "emphasis", "children": mdast_children(arena, node_id) }),
         12 => json!({ "type": "strong", "children": mdast_children(arena, node_id) }),
-        13 => json!({ "type": "inlineCode", "value": src_value(arena, node_id) }),
+        13 => json!({ "type": "inlineCode", "value": arena.get_str(mdast::decode_string_ref_data(data)) }),
         14 => json!({ "type": "break" }),
         15 => {
             let d = mdast::decode_link_data(data);
