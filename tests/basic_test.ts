@@ -1,4 +1,4 @@
-import { assertEquals, assertStringIncludes } from "jsr:@std/assert";
+import { assertEquals, assertStringIncludes } from "@std/assert";
 import init, {
   hast_to_html,
   hast_to_text,
@@ -7,7 +7,9 @@ import init, {
 } from "../pkg/daifuku.js";
 
 // wasm 初期化（テストスイート全体で一度だけ実行）
-await init({ module_or_path: new URL("../pkg/daifuku_bg.wasm", import.meta.url) });
+await init({
+  module_or_path: new URL("../pkg/daifuku_bg.wasm", import.meta.url),
+});
 
 // ---- ヘルパー ----
 

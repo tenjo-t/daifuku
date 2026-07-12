@@ -3,16 +3,21 @@ import init, {
   markdown_to_mdast,
   mdast_to_hast,
 } from "../pkg/daifuku.js";
-import { materializeMdastTree } from "../arena-reader.ts";
-import { unified } from "npm:unified";
-import remarkParse from "npm:remark-parse";
-import remarkRehype from "npm:remark-rehype";
-import rehypeStringify from "npm:rehype-stringify";
-import { markdownToHtml } from "npm:satteri";
+import { materializeHastTree, materializeMdastTree } from "../arena-reader.ts";
+import { toHast } from "mdast-util-to-hast";
+import { toHtml } from "hast-util-to-html";
+import { mdastToHast } from "../mdast-to-hast.ts";
+import { unified } from "unified";
+import remarkParse from "remark-parse";
+import remarkRehype from "remark-rehype";
+import rehypeStringify from "rehype-stringify";
+import { markdownToHtml } from "satteri";
 
 // ---- 初期化 ----
 
-await init({ module_or_path: new URL("../pkg/daifuku_bg.wasm", import.meta.url) });
+await init({
+  module_or_path: new URL("../pkg/daifuku_bg.wasm", import.meta.url),
+});
 
 const remarkProcessor = unified()
   .use(remarkParse)
@@ -116,9 +121,9 @@ function byteLabel(s: string): string {
   return b < 1024 ? `${b} B` : `${(b / 1024).toFixed(1)} KB`;
 }
 
-const G_SMALL  = `small  (${byteLabel(SMALL)})`;
+const G_SMALL = `small  (${byteLabel(SMALL)})`;
 const G_MEDIUM = `medium (${byteLabel(MEDIUM)})`;
-const G_LARGE  = `large  (${byteLabel(LARGE)})`;
+const G_LARGE = `large  (${byteLabel(LARGE)})`;
 
 // ---- ヘルパー ----
 
@@ -128,20 +133,18 @@ function daifuku_html(md: string): string {
   return hast_to_html(hast);
 }
 
-function daifuku_mdast_json(md: string): unknown {
+function daifuku_mdast_buf(md: string) {
   using mdast = markdown_to_mdast(md);
-  return JSON.parse(mdast.to_json());
+  const mdastJs = materializeMdastTree(mdast.to_buffer());
+  const hastJs = mdastToHast(mdastJs);
+  return toHtml(hastJs);
 }
 
-function daifuku_mdast_buf(md: string): unknown {
-  using mdast = markdown_to_mdast(md);
-  return materializeMdastTree(mdast.to_buffer());
-}
-
-function daifuku_hast_json(md: string): unknown {
+function daifuku_hast_buf(md: string) {
   using mdast = markdown_to_mdast(md);
   using hast = mdast_to_hast(mdast);
-  return JSON.parse(hast.to_json());
+  const hastJs = materializeHastTree(hast.to_buffer());
+  return toHtml(hastJs);
 }
 
 function remark_html(md: string): string {
@@ -152,17 +155,58 @@ function satteri_html(md: string): string {
   return (markdownToHtml(md) as { html: string }).html;
 }
 
+// ---- ステップ分解用の事前計算 ----
+
+function precompute(md: string) {
+  using mdast = markdown_to_mdast(md);
+  const mdastJs = materializeMdastTree(mdast.to_buffer()) as any;
+  const hastJs = toHast(mdastJs);
+  const hastJs2 = mdastToHast(mdastJs);
+  return { mdastJs, hastJs, hastJs2 };
+}
+
+const preLarge = precompute(LARGE);
+
 // ---- ベンチマーク ----
 
-for (const [label, input] of [
-  [G_SMALL,  SMALL],
-  [G_MEDIUM, MEDIUM],
-  [G_LARGE,  LARGE],
-] as [string, string][]) {
-  Deno.bench({ name: "daifuku → html",       group: label, baseline: true }, () => { daifuku_html(input); });
-  Deno.bench({ name: "daifuku → mdast+json", group: label },               () => { daifuku_mdast_json(input); });
-  Deno.bench({ name: "daifuku → mdast+buf",  group: label },               () => { daifuku_mdast_buf(input); });
-  Deno.bench({ name: "daifuku → hast+json",  group: label },               () => { daifuku_hast_json(input); });
-  Deno.bench({ name: "remark  → html",       group: label },               () => { remark_html(input); });
-  Deno.bench({ name: "satteri → html",       group: label },               () => { satteri_html(input); });
+for (
+  const [label, input] of [
+    [G_SMALL, SMALL],
+    [G_MEDIUM, MEDIUM],
+    [G_LARGE, LARGE],
+  ] as [string, string][]
+) {
+  Deno.bench({ name: "daifuku → html", group: label, baseline: true }, () => {
+    daifuku_html(input);
+  });
+  Deno.bench({ name: "daifuku → mdast+buf → html", group: label }, () => {
+    daifuku_mdast_buf(input);
+  });
+  Deno.bench({ name: "daifuku → hast+buf → html", group: label }, () => {
+    daifuku_hast_buf(input);
+  });
+  Deno.bench({ name: "remark  → html", group: label }, () => {
+    remark_html(input);
+  });
+  Deno.bench({ name: "satteri → html", group: label }, () => {
+    satteri_html(input);
+  });
 }
+
+// ---- js-hast パイプラインのステップ分解 ----
+
+const G = `steps: ${G_LARGE}`;
+Deno.bench({
+  name: "① md → mdast(js) [wasm parse + buf materialize]",
+  group: G,
+  baseline: true,
+}, () => {
+  using mdast = markdown_to_mdast(LARGE);
+  materializeMdastTree(mdast.to_buffer());
+});
+Deno.bench({ name: "② mdast(js) → hast(js) [custom]", group: G }, () => {
+  mdastToHast(preLarge.mdastJs);
+});
+Deno.bench({ name: "③ hast(js) → html [hast-util-to-html]", group: G }, () => {
+  toHtml(preLarge.hastJs);
+});
