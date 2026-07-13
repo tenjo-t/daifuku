@@ -1,4 +1,4 @@
-import type { HastArena, MdastArena } from "./pkg/daifuku.d.ts";
+import type { HastHandle, MdastHandle } from "./pkg/daifuku.d.ts";
 
 import init, {
   hast_to_html,
@@ -68,7 +68,7 @@ export interface Options {
 export function markdownToMdast(
   source: string,
   options?: Options,
-): MdastArena {
+): MdastHandle {
   let opts = 0;
   if (options?.smartPunctuation === true) {
     opts |= ParseOptions.SMART_PUNCTUATION;
@@ -138,4 +138,4 @@ export {
   mdastToHast,
 };
 
-export type { HastArena, MdastArena };
+export type { HastHandle, MdastHandle };

@@ -2,7 +2,7 @@
  * arena-reader.ts
  *
  * JS-side materializer for Arena raw buffers produced by
- * `MdastArena.to_buffer()` and `HastArena.to_buffer()`.
+ * `MdastHandle.to_buffer()` and `HastHandle.to_buffer()`.
  *
  * No Rust/WASM call involved: reads the binary format defined in
  * satteri-arena `raw_buffer.rs` / `node.rs` and the codec layouts

@@ -5,12 +5,12 @@ use satteri_ast::{convert, hast};
 use satteri_pulldown_cmark::{arena_build, Options};
 use wasm_bindgen::prelude::*;
 
-/// MDAST アリーナの不透明ハンドル。JS 側には opaque object として見える。
+/// MDAST の不透明ハンドル。JS 側には opaque object として見える。
 #[wasm_bindgen]
-pub struct MdastArena(Arena<Mdast>);
+pub struct MdastHandle(Arena<Mdast>);
 
 #[wasm_bindgen]
-impl MdastArena {
+impl MdastHandle {
     /// satteri の MdastReader が読める生バイナリバッファを返す。
     pub fn to_buffer(&self) -> Vec<u8> {
         self.0.to_raw_buffer()
@@ -23,12 +23,12 @@ impl MdastArena {
     }
 }
 
-/// HAST アリーナの不透明ハンドル。JS 側には opaque object として見える。
+/// HAST の不透明ハンドル。JS 側には opaque object として見える。
 #[wasm_bindgen]
-pub struct HastArena(Arena<Hast>);
+pub struct HastHandle(Arena<Hast>);
 
 #[wasm_bindgen]
-impl HastArena {
+impl HastHandle {
     /// satteri の HastReader が読める生バイナリバッファを返す。
     pub fn to_buffer(&self) -> Vec<u8> {
         self.0.to_raw_buffer()
@@ -41,30 +41,30 @@ impl HastArena {
     }
 }
 
-/// Markdown → MDAST アリーナ。options は Options の bitflags 値（省略時は 0）。
+/// Markdown → MDAST ハンドル。options は Options の bitflags 値（省略時は 0）。
 #[wasm_bindgen]
-pub fn markdown_to_mdast(source: &str, options: Option<u32>) -> Result<MdastArena, JsValue> {
+pub fn markdown_to_mdast(source: &str, options: Option<u32>) -> Result<MdastHandle, JsValue> {
     let opts = options
         .map(|o| Options::from_bits_truncate(o))
         .unwrap_or(Options::empty());
     let (arena, _) = arena_build::parse(source, opts);
-    Ok(MdastArena(arena))
+    Ok(MdastHandle(arena))
 }
 
-/// MDAST アリーナ → HAST アリーナ。
+/// MDAST ハンドル → HAST ハンドル。
 #[wasm_bindgen]
-pub fn mdast_to_hast(arena: &MdastArena) -> Result<HastArena, JsValue> {
-    Ok(HastArena(convert::mdast_arena_to_hast_arena(&arena.0)))
+pub fn mdast_to_hast(handle: &MdastHandle) -> Result<HastHandle, JsValue> {
+    Ok(HastHandle(convert::mdast_arena_to_hast_arena(&handle.0)))
 }
 
-/// HAST アリーナ → HTML 文字列。
+/// HAST ハンドル → HTML 文字列。
 #[wasm_bindgen]
-pub fn hast_to_html(arena: &HastArena) -> Result<String, JsValue> {
-    Ok(hast::hast_arena_to_html(&arena.0))
+pub fn hast_to_html(handle: &HastHandle) -> Result<String, JsValue> {
+    Ok(hast::hast_arena_to_html(&handle.0))
 }
 
-/// HAST アリーナ → プレーンテキスト。ルートノード ID は 0。
+/// HAST ハンドル → プレーンテキスト。ルートノード ID は 0。
 #[wasm_bindgen]
-pub fn hast_to_text(arena: &HastArena) -> Result<String, JsValue> {
-    Ok(hast::text_content(&arena.0, 0))
+pub fn hast_to_text(handle: &HastHandle) -> Result<String, JsValue> {
+    Ok(hast::text_content(&handle.0, 0))
 }

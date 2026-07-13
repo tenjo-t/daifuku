@@ -74,7 +74,7 @@ Deno.test("各段階が独立して呼び出せる", () => {
 
 // ---- to_json テスト ----
 
-Deno.test("MdastArena.to_json() が unist 互換ツリーを返す", () => {
+Deno.test("MdastHandle.to_json() が unist 互換ツリーを返す", () => {
   using mdast = markdownToMdast("# Hello\n\nworld");
   const tree = JSON.parse(mdast.to_json());
 
@@ -85,7 +85,7 @@ Deno.test("MdastArena.to_json() が unist 互換ツリーを返す", () => {
   assertEquals(tree.children[0].children[0].value, "Hello");
 });
 
-Deno.test("HastArena.to_json() が unist 互換ツリーを返す", () => {
+Deno.test("HastHandle.to_json() が unist 互換ツリーを返す", () => {
   using mdast = markdownToMdast("**bold**");
   using hast = mdast_to_hast(mdast);
   const tree = JSON.parse(hast.to_json());
