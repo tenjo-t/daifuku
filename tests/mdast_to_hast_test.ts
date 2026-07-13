@@ -8,6 +8,7 @@ import {
 } from "../mod.ts";
 import { toHast } from "mdast-util-to-hast";
 import { toHtml } from "hast-util-to-html";
+import { assertHastJsMatch as assertHastMatch } from "./utils.ts";
 
 await init();
 
@@ -18,12 +19,12 @@ function parse(md: string, opts?: Options) {
   return materializeMdastTree(m.to_buffer());
 }
 
-function assertHastMatch(md: string, opts?: Options): void {
-  const mdastJs = parse(md, opts);
-  const expected = toHast(mdastJs, { allowDangerousHtml: true });
-  const actual = mdastToHast(mdastJs);
-  assertEquals(actual, expected);
-}
+// function assertHastMatch(md: string, opts?: Options): void {
+//   const mdastJs = parse(md, opts);
+//   const expected = toHast(mdastJs, { allowDangerousHtml: true });
+//   const actual = mdastToHast(mdastJs);
+//   assertEquals(actual, expected);
+// }
 
 function assertHtmlMatch(md: string, opts?: Options): void {
   const mdastJs = parse(md, opts);
@@ -72,14 +73,6 @@ Deno.test("mdastToHast: tight listItem は paragraph を剥がす", () => {
 
 Deno.test("mdastToHast: loose listItem は paragraph を保持する", () => {
   assertHastMatch("- a\n\n- b");
-});
-
-Deno.test("mdastToHast: task list checked=true", () => {
-  assertHastMatch("- [x] item", { gfm: true });
-});
-
-Deno.test("mdastToHast: task list checked=false", () => {
-  assertHastMatch("- [ ] item", { gfm: true });
 });
 
 Deno.test("mdastToHast: html block → raw ノード", () => {
@@ -173,4 +166,80 @@ Deno.test("mdastToHast: HTML 出力が mdast-util-to-hast と一致", async (t) 
       assertHtmlMatch("- [x] done\n- [ ] todo\n- normal", { gfm: true });
     },
   );
+
+  await t.step("footnote: 単一参照", () => {
+    assertHtmlMatch("See[^1].\n\n[^1]: First note.", {
+      gfm: { footnotes: true },
+    });
+  });
+
+  await t.step("footnote: 複数参照・定義", () => {
+    assertHtmlMatch(
+      "See[^1] and[^2].\n\n[^1]: First note.\n\n[^2]: Second with **bold**.",
+      { gfm: { footnotes: true } },
+    );
+  });
+});
+
+Deno.test("mdastToHast: parser options", async (t) => {
+  // ---- GFM: strikethrough ----
+  await t.step("gfm:true converts ~~ to delete node", () => {
+    assertHastMatch("~~text~~", { gfm: true });
+  });
+
+  // ---- GFM: tables ----
+  await t.step("gfm:true converts pipe table to table node", () => {
+    assertHastMatch("| a | b | c | d |\n|---|:--|:-:|--:|\n| e | f | g | h |", {
+      gfm: true,
+    });
+  });
+
+  // ---- GFM: tasklists ----
+  await t.step("task list checked=true", () => {
+    assertHastMatch("- [x] item", { gfm: true });
+  });
+
+  await t.step("task list checked=false", () => {
+    assertHastMatch("- [ ] item", { gfm: true });
+  });
+
+  // ---- GFM: footnotes ----
+  await t.step("footnoteReference → sup>a", () => {
+    assertHastMatch("See[^note].\n\n[^note]: The note.", { gfm: true });
+  });
+
+  await t.step("footnoteDefinition → section.footnotes", () => {
+    assertHastMatch("text[^1]\n\n[^1]: note", { gfm: true });
+  });
+
+  // ---- smart punctuation ----
+  await t.step("smartPunctuation:true converts to curly quotes", () => {
+    assertHastMatch('"hello"', { smartPunctuation: true });
+  });
+
+  await t.step("smartPunctuation:true converts ... to ellipsis", () => {
+    assertHastMatch("Wait...", { smartPunctuation: true });
+  });
+
+  await t.step("smartPunctuation:true converts -- to en dash", () => {
+    assertHastMatch("1--2", { smartPunctuation: true });
+  });
+
+  // ---- superscript / subscript ----
+  await t.step("superscript:true produces superscript node", () => {
+    assertHastMatch("x^2^", { superscript: true });
+  });
+
+  await t.step("subscript:true produces subscript node", () => {
+    assertHastMatch("H~2~O", { subscript: true });
+  });
+
+  // ---- math ----
+  await t.step("math:true parses inline $ as inlineMath node", () => {
+    assertHastMatch("$x^2$", { math: true });
+  });
+
+  await t.step("math:true parses block $$ as math node", () => {
+    assertHastMatch("$$\n\\sum\n$$", { math: true });
+  });
 });

@@ -8,7 +8,6 @@
  *   - unist-util-* の抽象レイヤーを排除し、直接 switch + 再帰で変換
  *   - ハンドラマップの動的ディスパッチを省いてインライン化
  *   - 定義収集を事前の単一パスで完結させる
- *   - 未実装: footnote の末尾収集（footnoteReference は null を返す）
  */
 
 import type md from "mdast";
@@ -63,6 +62,12 @@ type ExtendedMdastNodes =
 
 type DefMap = Map<string, { url: string; title: string | null }>;
 
+interface FnCtx {
+  defs: Map<string, md.FootnoteDefinition>;
+  order: Map<string, number>; // identifier → 1-based 出現順
+  count: number;
+}
+
 // NL テキストノードはツリー内で不変なので共有して GC 圧を下げる
 const NL = Object.freeze({ type: "text", value: "\n" });
 
@@ -91,32 +96,41 @@ function tx(v: string, position?: h.Text["position"]): h.Text {
 /** MDAST ツリーを HAST ツリーに変換する。 */
 export function mdastToHast(tree: ExtendedMdastNodes): h.Nodes {
   const defs: DefMap = new Map();
-  collectDefs(tree, defs);
-  return conv(tree, defs) ?? { type: "root", children: [] };
+  const fnCtx: FnCtx = { defs: new Map(), order: new Map(), count: 0 };
+  collectDefs(tree, defs, fnCtx.defs);
+  return conv(tree, defs, fnCtx) ?? { type: "root", children: [] };
 }
 
-function collectDefs(node: ExtendedMdastNodes, out: DefMap): void {
+function collectDefs(
+  node: ExtendedMdastNodes,
+  out: DefMap,
+  fnDefs: Map<string, md.FootnoteDefinition>,
+): void {
   if (node.type === "definition") {
     out.set(node.identifier, {
       url: node.url ?? "",
       title: node.title ?? null,
     });
+  } else if (node.type === "footnoteDefinition") {
+    if (!fnDefs.has(node.identifier)) {
+      fnDefs.set(node.identifier, node as md.FootnoteDefinition);
+    }
   }
-  const c: ExtendedMdastNodes[] | undefined = (node as md.Root)
-    .children as ExtendedMdastNodes[];
-  if (c) { for (let i = 0; i < c.length; i++) collectDefs(c[i], out); }
+  const c = (node as md.Root).children as ExtendedMdastNodes[] | undefined;
+  if (c) { for (let i = 0; i < c.length; i++) collectDefs(c[i], out, fnDefs); }
 }
 
 function mapKids(
   nodes: ExtendedMdastNodes[],
   defs: DefMap,
+  fnCtx: FnCtx,
   wrap: boolean | "loose",
 ): h.RootContent[] {
   const out: h.RootContent[] = [];
   if (wrap === "loose") out.push(NL);
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
-    const h = conv(node, defs) as h.RootContent;
+    const h = conv(node, defs, fnCtx) as h.RootContent;
     if (h !== null) {
       if (wrap && i) out.push(NL);
       out.push(h);
@@ -128,22 +142,29 @@ function mapKids(
   return out;
 }
 
-function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
+function conv(
+  n: ExtendedMdastNodes,
+  defs: DefMap,
+  fnCtx: FnCtx,
+): h.Nodes | null {
   switch (n.type) {
     // ---- ブロック ----
 
-    case "root":
-      return {
-        type: "root",
-        children: mapKids(n.children ?? [], defs, true),
-        position: n.position,
-      };
+    case "root": {
+      const kids = mapKids(n.children ?? [], defs, fnCtx, true);
+      const section = buildFootnoteSection(fnCtx, defs);
+      if (section) {
+        kids.push(NL);
+        kids.push(section);
+      }
+      return { type: "root", children: kids, position: n.position };
+    }
 
     case "paragraph":
       return el(
         "p",
         {},
-        mapKids(n.children ?? [], defs, false) as h.ElementContent[],
+        mapKids(n.children ?? [], defs, fnCtx, false) as h.ElementContent[],
         n.position,
       );
 
@@ -151,7 +172,7 @@ function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
       return el(
         `h${n.depth}`,
         {},
-        mapKids(n.children ?? [], defs, false) as h.ElementContent[],
+        mapKids(n.children ?? [], defs, fnCtx, false) as h.ElementContent[],
         n.position,
       );
 
@@ -159,7 +180,12 @@ function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
       return el("hr", {}, [], n.position);
 
     case "blockquote": {
-      const cs = mapKids(n.children ?? [], defs, true) as h.ElementContent[];
+      const cs = mapKids(
+        n.children ?? [],
+        defs,
+        fnCtx,
+        true,
+      ) as h.ElementContent[];
       const out: h.ElementContent[] = [NL];
       for (let i = 0; i < cs.length; i++) {
         out.push(cs[i]);
@@ -179,7 +205,7 @@ function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
       }
       const out: h.ElementContent[] = [NL];
       for (let i = 0; i < cs.length; i++) {
-        const h = convListItem(cs[i], defs, listSpread);
+        const h = convListItem(cs[i], defs, fnCtx, listSpread);
         if (h) {
           out.push(h);
           out.push(NL);
@@ -190,7 +216,7 @@ function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
 
     // listItem が list 外に現れた場合のフォールバック
     case "listItem":
-      return convListItem(n, defs, false);
+      return convListItem(n, defs, fnCtx, false);
 
     case "html":
       return { type: "raw", value: n.value ?? "", position: n.position } as Raw;
@@ -198,12 +224,9 @@ function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
     case "code": {
       const props: h.Properties = {};
       if (n.lang) props.className = [`language-${n.lang}`];
-      return el(
-        "pre",
-        {},
-        [el("code", props, [tx(`${n.value ?? ""}\n`)], n.position)],
-        n.position,
-      );
+      const codeEl = el("code", props, [tx(`${n.value ?? ""}\n`)], n.position);
+      if (n.lang) (codeEl as unknown as Record<string, unknown>).data = { lang: n.lang };
+      return el("pre", {}, [codeEl], n.position);
     }
 
     case "definition":
@@ -218,7 +241,7 @@ function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
       return el(
         "em",
         {},
-        mapKids(n.children ?? [], defs, false) as h.ElementContent[],
+        mapKids(n.children ?? [], defs, fnCtx, false) as h.ElementContent[],
         n.position,
       );
 
@@ -226,7 +249,7 @@ function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
       return el(
         "strong",
         {},
-        mapKids(n.children ?? [], defs, false) as h.ElementContent[],
+        mapKids(n.children ?? [], defs, fnCtx, false) as h.ElementContent[],
         n.position,
       );
 
@@ -240,7 +263,7 @@ function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
       return el(
         "del",
         {},
-        mapKids(n.children ?? [], defs, false) as h.ElementContent[],
+        mapKids(n.children ?? [], defs, fnCtx, false) as h.ElementContent[],
         n.position,
       );
 
@@ -250,7 +273,7 @@ function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
       return el(
         "a",
         props,
-        mapKids(n.children ?? [], defs, false) as h.ElementContent[],
+        mapKids(n.children ?? [], defs, fnCtx, false) as h.ElementContent[],
         n.position,
       );
     }
@@ -266,7 +289,7 @@ function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
       if (!def) {
         return {
           type: "root",
-          children: mapKids(n.children ?? [], defs, true),
+          children: mapKids(n.children ?? [], defs, fnCtx, true),
         } as h.Root;
       }
       const props: h.Properties = { href: def.url };
@@ -274,7 +297,7 @@ function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
       return el(
         "a",
         props,
-        mapKids(n.children ?? [], defs, false) as h.ElementContent[],
+        mapKids(n.children ?? [], defs, fnCtx, false) as h.ElementContent[],
         n.position,
       );
     }
@@ -287,36 +310,69 @@ function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
       return el("img", props, [], n.position);
     }
 
+    // ---- GFM footnote ----
+
+    case "footnoteDefinition":
+      // ルート変換後に buildFootnoteSection でまとめて出力するため、ここでは消す
+      return null;
+
+    case "footnoteReference": {
+      let idx = fnCtx.order.get(n.identifier);
+      if (idx === undefined) {
+        idx = ++fnCtx.count;
+        fnCtx.order.set(n.identifier, idx);
+      }
+      const id = n.identifier;
+      return el("sup", {}, [
+        el(
+          "a",
+          {
+            href: `#user-content-fn-${id}`,
+            id: `user-content-fnref-${id}`,
+            dataFootnoteRef: true,
+            ariaDescribedBy: ["footnote-label"],
+          },
+          [tx(String(idx))],
+          n.position,
+        ),
+      ], n.position);
+    }
+
     // ---- GFM テーブル ----
 
     case "table": {
       const rows = n.children ?? [];
       if (rows.length === 0) return el("table", {}, [NL], n.position);
+      const align = n.align ?? [];
       const headRow = rows[0];
-      const thCells = (headRow.children ?? []).map((c) =>
-        el(
-          "th",
-          {},
-          mapKids(c.children ?? [], defs, true) as h.ElementContent[],
-          c.position,
-        )
-      );
+      const thKids: h.ElementContent[] = [NL];
+      for (let i = 0; i < (headRow.children ?? []).length; i++) {
+        const c = headRow.children[i];
+        const props: h.Properties = {};
+        if (align[i]) props.style = `text-align: ${align[i]}`;
+        thKids.push(
+          el("th", props, mapKids(c.children ?? [], defs, fnCtx, true) as h.ElementContent[], c.position),
+        );
+        thKids.push(NL);
+      }
       const thead = el("thead", {}, [
         NL,
-        el("tr", {}, thCells, headRow.position),
+        el("tr", {}, thKids, headRow.position),
         NL,
       ], headRow.position);
       const tbodyRows: h.ElementContent[] = [NL];
       for (let i = 1; i < rows.length; i++) {
-        const tds = (rows[i].children ?? []).map((c) =>
-          el(
-            "td",
-            {},
-            mapKids(c.children ?? [], defs, true) as h.ElementContent[],
-            c.position,
-          )
-        );
-        tbodyRows.push(el("tr", {}, tds, rows[i].position));
+        const tdKids: h.ElementContent[] = [NL];
+        for (let j = 0; j < (rows[i].children ?? []).length; j++) {
+          const c = rows[i].children[j];
+          const props: h.Properties = {};
+          if (align[j]) props.style = `text-align: ${align[j]}`;
+          tdKids.push(
+            el("td", props, mapKids(c.children ?? [], defs, fnCtx, true) as h.ElementContent[], c.position),
+          );
+          tdKids.push(NL);
+        }
+        tbodyRows.push(el("tr", {}, tdKids, rows[i].position));
         tbodyRows.push(NL);
       }
       const start = rows[1].position?.start;
@@ -340,7 +396,7 @@ function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
       return el(
         "tr",
         {},
-        mapKids(n.children ?? [], defs, true) as h.ElementContent[],
+        mapKids(n.children ?? [], defs, fnCtx, true) as h.ElementContent[],
         n.position,
       );
 
@@ -348,14 +404,9 @@ function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
       return el(
         "td",
         {},
-        mapKids(n.children ?? [], defs, true) as h.ElementContent[],
+        mapKids(n.children ?? [], defs, fnCtx, true) as h.ElementContent[],
         n.position,
       );
-
-    // footnote は null（末尾収集は未実装）
-    case "footnoteDefinition":
-    case "footnoteReference":
-      return null;
 
     // ---- 拡張ノード ----
 
@@ -370,7 +421,6 @@ function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
           "code",
           { className: ["language-math", "math-display"] },
           [tx((n as MdastMath).value ?? "")],
-          n.position,
         ),
       ], n.position);
 
@@ -378,7 +428,7 @@ function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
       return el(
         "code",
         { className: ["language-math", "math-inline"] },
-        [tx((n as MdastInlineMath).value ?? "", n.position)],
+        [tx((n as MdastInlineMath).value ?? "")],
         n.position,
       );
 
@@ -389,6 +439,7 @@ function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
         mapKids(
           (n as MdastSuperscript).children as ExtendedMdastNodes[],
           defs,
+          fnCtx,
           false,
         ) as h.ElementContent[],
         n.position,
@@ -401,6 +452,7 @@ function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
         mapKids(
           (n as MdastSubscript).children as ExtendedMdastNodes[],
           defs,
+          fnCtx,
           false,
         ) as h.ElementContent[],
         n.position,
@@ -411,9 +463,73 @@ function conv(n: ExtendedMdastNodes, defs: DefMap): h.Nodes | null {
   }
 }
 
+function buildFootnoteSection(fnCtx: FnCtx, defs: DefMap): h.Element | null {
+  if (fnCtx.order.size === 0) return null;
+
+  const ordered = [...fnCtx.order.entries()].sort((a, b) => a[1] - b[1]);
+  const items: h.ElementContent[] = [NL];
+
+  for (const [identifier, idx] of ordered) {
+    const def = fnCtx.defs.get(identifier);
+    if (!def) continue;
+
+    const defChildren = (def.children ?? []) as ExtendedMdastNodes[];
+    const liKids: h.ElementContent[] = [NL];
+
+    const backref = el("a", {
+      href: `#user-content-fnref-${identifier}`,
+      dataFootnoteBackref: "",
+      ariaLabel: `Back to reference ${idx}`,
+      className: ["data-footnote-backref"],
+    }, [tx("↩")]);
+
+    for (let i = 0; i < defChildren.length; i++) {
+      const child = defChildren[i];
+      const isLast = i === defChildren.length - 1;
+
+      if (isLast && child.type === "paragraph") {
+        const pKids = mapKids(
+          child.children as ExtendedMdastNodes[],
+          defs,
+          fnCtx,
+          false,
+        ) as h.ElementContent[];
+        // 最後のテキストノードに空白を付与してから backref リンクを追加
+        const last = pKids[pKids.length - 1];
+        if (last && last.type === "text") {
+          (last as h.Text).value += " ";
+        } else {
+          pKids.push(tx(" "));
+        }
+        pKids.push(backref);
+        liKids.push(el("p", {}, pKids, child.position));
+      } else {
+        const h = conv(child, defs, fnCtx) as h.ElementContent | null;
+        if (h) liKids.push(h);
+      }
+      liKids.push(NL);
+    }
+
+    items.push(
+      el("li", { id: `user-content-fn-${identifier}` }, liKids, def.position),
+    );
+    items.push(NL);
+  }
+
+  return el("section", { dataFootnotes: true, className: ["footnotes"] }, [
+    el("h2", { className: ["sr-only"], id: "footnote-label" }, [
+      tx("Footnotes"),
+    ]),
+    NL,
+    el("ol", {}, items),
+    NL,
+  ]);
+}
+
 function convListItem(
   n: md.ListItem,
   defs: DefMap,
+  fnCtx: FnCtx,
   listSpread: boolean,
 ): h.Element | null {
   const cs = n.children ?? [];
@@ -427,20 +543,29 @@ function convListItem(
     for (let i = 0; i < cs.length; i++) {
       const c = cs[i];
       if (c.type === "paragraph") {
-        const pk = mapKids(c.children ?? [], defs, false) as h.ElementContent[];
+        const pk = mapKids(
+          c.children ?? [],
+          defs,
+          fnCtx,
+          false,
+        ) as h.ElementContent[];
         for (let j = 0; j < pk.length; j++) inner.push(pk[j]);
       } else {
-        const h = conv(c, defs) as h.ElementContent;
+        const h = conv(c, defs, fnCtx) as h.ElementContent;
         if (h) inner.push(h);
       }
     }
   } else {
     // ルーズリスト: ブロックをそのまま \n で囲む
-    inner = mapKids(cs, defs, "loose") as h.ElementContent[];
+    inner = mapKids(cs, defs, fnCtx, "loose") as h.ElementContent[];
   }
 
   if (checked !== null && checked !== undefined) {
-    const inputProps: h.Properties = { type: "checkbox", checked, disabled: true };
+    const inputProps: h.Properties = {
+      type: "checkbox",
+      checked,
+      disabled: true,
+    };
     return el("li", { className: ["task-list-item"] }, [
       el("input", inputProps, []),
       tx(" "),

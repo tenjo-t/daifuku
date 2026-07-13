@@ -4,6 +4,7 @@ import {
   materializeHastTree,
   materializeMdastTree,
   mdast_to_hast,
+  mdastToHast,
   type Options,
 } from "../mod.ts";
 import {
@@ -35,18 +36,28 @@ function createSatteriFeatures(opts?: Options): Features {
   return features;
 }
 
-export function assertMdastMatch(src: string, opts?: Options): void {
+export function assertMdastHandleMatch(
+  src: string,
+  opts?: Options,
+): void {
   using mdast = markdownToMdast(src, opts);
   const actual = materializeMdastTree(mdast.to_buffer());
   const expected = satteriMdast(src, { features: createSatteriFeatures(opts) });
   assertEquals(actual, expected);
 }
 
-export function assertHastMatch(src: string, opts?: Options): void {
+export function assertHastHandleMatch(src: string, opts?: Options): void {
   using mdast = markdownToMdast(src, opts);
   using hast = mdast_to_hast(mdast);
-  // satteri は lazy getter を持つため JSON roundtrip で展開してから比較する
   const actual = materializeHastTree(hast.to_buffer());
-  const expected = JSON.parse(JSON.stringify(satteriHast(src, { features: createSatteriFeatures(opts) })));
+  const expected = satteriHast(src, { features: createSatteriFeatures(opts) });
+  assertEquals(actual, expected);
+}
+
+export function assertHastJsMatch(src: string, opts?: Options): void {
+  using mdast = markdownToMdast(src, opts);
+  const mdastJs = materializeMdastTree(mdast.to_buffer());
+  const actual = mdastToHast(mdastJs);
+  const expected = satteriHast(src, { features: createSatteriFeatures(opts) });
   assertEquals(actual, expected);
 }

@@ -5,7 +5,10 @@ import {
   materializeMdastTree,
   type Options,
 } from "../mod.ts";
-import { assertHastMatch, assertMdastMatch } from "./utils.ts";
+import {
+  assertHastHandleMatch as assertHastMatch,
+  assertMdastHandleMatch as assertMdastMatch,
+} from "./utils.ts";
 
 await init();
 

@@ -6,9 +6,12 @@ import {
   materializeMdastTree,
   mdast_to_hast,
 } from "../mod.ts";
-import { assertHastMatch, assertMdastMatch } from "./utils.ts";
+import { assertHastHandleMatch, assertMdastHandleMatch } from "./utils.ts";
 
 await init();
+
+const assertMdastMatch = assertMdastHandleMatch;
+const assertHastMatch = assertHastHandleMatch;
 
 // ---- MDAST ----
 
