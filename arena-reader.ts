@@ -37,9 +37,13 @@ const H_POOL_OFF = 40;
 
 // ---- ArenaNode field offsets within each 52-byte slot ----
 
-const N_NODE_TYPE = 4; // u8 (3-byte pad follows)
-const N_START_OFFSET = 12; // code-point offset after to_raw_buffer conversion
-const N_END_OFFSET = 16;
+const N_NODE_TYPE = 4;      // u8 (3-byte pad follows)
+const N_START_OFFSET = 12;  // code-point offset
+const N_END_OFFSET = 16;    // code-point offset
+const N_START_LINE = 20;    // u32 LE, 1-indexed (0 = no position)
+const N_START_COL = 24;     // u32 LE, 1-indexed
+const N_END_LINE = 28;      // u32 LE, 1-indexed
+const N_END_COL = 32;       // u32 LE, 1-indexed
 const N_CHILDREN_START = 36;
 const N_CHILDREN_COUNT = 40;
 const N_DATA_OFFSET = 44;
@@ -62,9 +66,9 @@ function readSR(src: Uint8Array, at: number): [number, number] {
   return [dv.getUint32(0, true), dv.getUint32(4, true)];
 }
 
-/** reference_kind → mdast referenceType (same mapping as src/json.rs) */
+/** reference_kind → mdast referenceType (codec.rs: 0=Shortcut, 1=Collapsed, 2=Full) */
 function refKind(k: number): "shortcut" | "collapsed" | "full" {
-  return k === 1 ? "shortcut" : k === 2 ? "collapsed" : "full";
+  return k === 0 ? "shortcut" : k === 1 ? "collapsed" : "full";
 }
 
 // ======================================================================
@@ -120,6 +124,28 @@ export function materializeMdastTree(buf: Uint8Array): md.Root {
   }
 
   function buildMdast(id: number): unknown {
+    const node = buildNode(id);
+    if (node !== null && node !== undefined) {
+      const startLine = nf(id, N_START_LINE);
+      if (startLine !== 0) {
+        (node as Record<string, unknown>).position = {
+          start: {
+            line: startLine,
+            column: nf(id, N_START_COL),
+            offset: nf(id, N_START_OFFSET),
+          },
+          end: {
+            line: nf(id, N_END_LINE),
+            column: nf(id, N_END_COL),
+            offset: nf(id, N_END_OFFSET),
+          },
+        };
+      }
+    }
+    return node;
+  }
+
+  function buildNode(id: number): unknown {
     const ty = nodeTypeByte(id);
     const d = dataSlice(id);
 
@@ -228,16 +254,47 @@ export function materializeMdastTree(buf: Uint8Array): md.Root {
           label: sp(d, 8),
           children: kids(id),
         };
+      // footnoteReference: [identifier:SR][label:SR][referenceKind:u8][_pad:3] = 20B
+      // satteri は footnoteReference に referenceType を含めないため省略する
       case 20:
-        return { type: "footnoteReference" };
-      case 21:
-        return { type: "table", children: kids(id) };
+        return {
+          type: "footnoteReference",
+          identifier: sp(d, 0),
+          label: sp(d, 8),
+        };
+      // table: [align_count:u32(4)] + align_count × [ColumnAlign:u8]
+      // ColumnAlign: None=0→null, Left=1, Right=2, Center=3
+      case 21: {
+        const alignCount = new DataView(d.buffer, d.byteOffset, 4).getUint32(0, true);
+        const align: (string | null)[] = [];
+        for (let i = 0; i < alignCount; i++) {
+          const v = d[4 + i];
+          align.push(v === 1 ? "left" : v === 2 ? "right" : v === 3 ? "center" : null);
+        }
+        return { type: "table", align, children: kids(id) };
+      }
       case 22:
         return { type: "tableRow", children: kids(id) };
       case 23:
         return { type: "tableCell", children: kids(id) };
       case 24:
         return { type: "delete", children: kids(id) };
+      // yaml/toml: [value:SR] = 8B (html と同じレイアウト)
+      case 25:
+        return { type: "yaml", value: sp(d, 0) ?? "" };
+      case 26:
+        return { type: "toml", value: sp(d, 0) ?? "" };
+      // math (block): MathData [meta:SR(0)][value:SR(8)] = 16B
+      case 27:
+        return { type: "math", meta: sp(d, 0), value: sp(d, 8) ?? "" };
+      // inlineMath: MathData 同レイアウトだが meta は常に空、value at 8
+      case 28:
+        return { type: "inlineMath", value: sp(d, 8) ?? "" };
+      // superscript / subscript: 子ノードのみ、type_data なし
+      case 33:
+        return { type: "superscript", children: kids(id) };
+      case 34:
+        return { type: "subscript", children: kids(id) };
       default:
         return { type: "unknown", _nodeType: ty };
     }
@@ -301,6 +358,28 @@ export function materializeHastTree(buf: Uint8Array): h.Root {
   }
 
   function buildHast(id: number): unknown {
+    const node = buildHastNode(id);
+    if (node !== null && node !== undefined) {
+      const startLine = nf(id, N_START_LINE);
+      if (startLine !== 0) {
+        (node as Record<string, unknown>).position = {
+          start: {
+            line: startLine,
+            column: nf(id, N_START_COL),
+            offset: nf(id, N_START_OFFSET),
+          },
+          end: {
+            line: nf(id, N_END_LINE),
+            column: nf(id, N_END_COL),
+            offset: nf(id, N_END_OFFSET),
+          },
+        };
+      }
+    }
+    return node;
+  }
+
+  function buildHastNode(id: number): unknown {
     const ty = nodeTypeByte(id);
     const d = dataSlice(id);
 
@@ -313,12 +392,30 @@ export function materializeHastTree(buf: Uint8Array): h.Root {
           0,
           true,
         );
-        const props: Record<string, string | boolean> = {};
+        // wire_constants: 0=STRING, 1=BOOL_TRUE, 2=BOOL_FALSE,
+        //                 3=SPACE_SEP(array), 4=COMMA_SEP(array), 5=INT
+        const props: Record<string, unknown> = {};
         for (let i = 0; i < propCount; i++) {
           const at = 16 + i * 20;
           const name = sp(d, at)!;
-          const value = sp(d, at + 12); // value SR starts at +12 (after name:8 + value_type:1 + _pad:3)
-          props[name] = value !== null ? value : true;
+          const vt = d[at + 8]; // value_type byte
+          const value = sp(d, at + 12);
+          if (vt === 1) {
+            props[name] = true;
+          } else if (vt === 2) {
+            props[name] = false;
+          } else if (vt === 3) {
+            props[name] = value != null ? value.split(" ") : [];
+          } else if (vt === 4) {
+            props[name] = value != null ? value.split(",").map((s) => s.trim()) : [];
+          } else if (vt === 5 && value != null) {
+            props[name] = parseInt(value, 10);
+          } else if (vt === 6) {
+            props[name] = null;
+          } else {
+            // PROP_STRING (0): 空文字列 (len=0) も有効な値
+            props[name] = value ?? "";
+          }
         }
         return {
           type: "element",

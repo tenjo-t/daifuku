@@ -12,6 +12,7 @@
     "hast": "npm:@types/hast@^3.0.5",
     "mdast": "npm:@types/mdast@^4.0.4",
     "hast-util-to-html": "npm:hast-util-to-html@^9.0.5",
+    "mdast-util-from-markdown": "npm:mdast-util-from-markdown@^2.0.3",
     "mdast-util-to-hast": "npm:mdast-util-to-hast@^13.2.1",
     "rehype-stringify": "npm:rehype-stringify@^10.0.1",
     "remark-parse": "npm:remark-parse@^11.0.0",

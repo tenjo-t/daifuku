@@ -1,4 +1,5 @@
 use satteri_arena::{Arena, Hast, Mdast, StringRef};
+use satteri_arena::node::ArenaNode;
 use satteri_ast::{hast::codec as hast_codec, mdast};
 use serde_json::{json, Value};
 
@@ -11,7 +12,6 @@ fn opt_str_mdast(arena: &Arena<Mdast>, sr: StringRef) -> Value {
         Value::String(arena.get_str(sr).to_string())
     }
 }
-
 
 fn mdast_children(arena: &Arena<Mdast>, node_id: u32) -> Vec<Value> {
     arena
@@ -31,10 +31,29 @@ fn hast_children(arena: &Arena<Hast>, node_id: u32) -> Vec<Value> {
 
 fn reference_type_str(kind: u8) -> &'static str {
     match kind {
-        1 => "shortcut",
-        2 => "collapsed",
+        0 => "shortcut",
+        1 => "collapsed",
         _ => "full",
     }
+}
+
+/// position フィールドを Value に追加して返す。start_line == 0 なら何もしない。
+fn with_position(mut v: Value, node: &ArenaNode) -> Value {
+    if node.start_line != 0 {
+        v["position"] = json!({
+            "start": {
+                "line": node.start_line,
+                "column": node.start_column,
+                "offset": node.start_offset,
+            },
+            "end": {
+                "line": node.end_line,
+                "column": node.end_column,
+                "offset": node.end_offset,
+            },
+        });
+    }
+    v
 }
 
 // ---- MDAST シリアライザ ----
@@ -43,7 +62,7 @@ pub fn serialize_mdast(arena: &Arena<Mdast>, node_id: u32) -> Value {
     let node = arena.get_node(node_id);
     let data = arena.get_type_data(node_id);
 
-    match node.node_type {
+    let v = match node.node_type {
         0 => json!({ "type": "root", "children": mdast_children(arena, node_id) }),
         1 => json!({ "type": "paragraph", "children": mdast_children(arena, node_id) }),
         2 => {
@@ -141,29 +160,61 @@ pub fn serialize_mdast(arena: &Arena<Mdast>, node_id: u32) -> Value {
         23 => json!({ "type": "tableCell", "children": mdast_children(arena, node_id) }),
         24 => json!({ "type": "delete", "children": mdast_children(arena, node_id) }),
         _ => json!({ "type": "unknown", "_nodeType": node.node_type }),
-    }
+    };
+    with_position(v, node)
 }
 
 // ---- HAST シリアライザ ----
+
+// wire_constants: 0=STRING, 1=BOOL_TRUE, 2=BOOL_FALSE,
+//                3=SPACE_SEP(array), 4=COMMA_SEP(array), 5=INT, 6=NULL
+fn hast_prop_value(arena: &Arena<Hast>, value_type: u8, value_ref: StringRef) -> Value {
+    match value_type {
+        1 => Value::Bool(true),
+        2 => Value::Bool(false),
+        3 => {
+            if value_ref.is_empty() {
+                Value::Array(vec![])
+            } else {
+                let s = arena.get_str(value_ref);
+                Value::Array(s.split(' ').map(|p| Value::String(p.to_string())).collect())
+            }
+        }
+        4 => {
+            if value_ref.is_empty() {
+                Value::Array(vec![])
+            } else {
+                let s = arena.get_str(value_ref);
+                Value::Array(s.split(',').map(|p| Value::String(p.trim().to_string())).collect())
+            }
+        }
+        5 => {
+            if value_ref.is_empty() {
+                Value::Null
+            } else {
+                let s = arena.get_str(value_ref);
+                s.parse::<i64>().map(|n| json!(n)).unwrap_or(Value::Null)
+            }
+        }
+        6 => Value::Null,
+        _ => Value::String(arena.get_str(value_ref).to_string()),
+    }
+}
 
 pub fn serialize_hast(arena: &Arena<Hast>, node_id: u32) -> Value {
     let node = arena.get_node(node_id);
     let data = arena.get_type_data(node_id);
 
-    match node.node_type {
+    let v = match node.node_type {
         0 => json!({ "type": "root", "children": hast_children(arena, node_id) }),
         1 => {
             let tag = hast_codec::decode_element_tag(data);
             let prop_count = hast_codec::decode_element_prop_count(data);
             let mut props = serde_json::Map::new();
             for i in 0..prop_count {
-                let (name_ref, _value_type, value_ref) = hast_codec::decode_element_prop(data, i);
+                let (name_ref, value_type, value_ref) = hast_codec::decode_element_prop(data, i);
                 let name = arena.get_str(name_ref).to_string();
-                let value = if value_ref.is_empty() {
-                    Value::Bool(true)
-                } else {
-                    Value::String(arena.get_str(value_ref).to_string())
-                };
+                let value = hast_prop_value(arena, value_type, value_ref);
                 props.insert(name, value);
             }
             json!({
@@ -187,5 +238,6 @@ pub fn serialize_hast(arena: &Arena<Hast>, node_id: u32) -> Value {
             json!({ "type": "raw", "value": arena.get_str(sr) })
         }
         _ => json!({ "type": "unknown", "_nodeType": node.node_type }),
-    }
+    };
+    with_position(v, node)
 }

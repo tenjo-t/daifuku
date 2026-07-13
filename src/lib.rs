@@ -41,10 +41,13 @@ impl HastArena {
     }
 }
 
-/// Markdown → MDAST アリーナ。
+/// Markdown → MDAST アリーナ。options は Options の bitflags 値（省略時は 0）。
 #[wasm_bindgen]
-pub fn markdown_to_mdast(source: &str) -> Result<MdastArena, JsValue> {
-    let (arena, _) = arena_build::parse(source, Options::empty());
+pub fn markdown_to_mdast(source: &str, options: Option<u32>) -> Result<MdastArena, JsValue> {
+    let opts = options
+        .map(|o| Options::from_bits_truncate(o))
+        .unwrap_or(Options::empty());
+    let (arena, _) = arena_build::parse(source, opts);
     Ok(MdastArena(arena))
 }
 

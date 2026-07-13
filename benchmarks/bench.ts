@@ -1,12 +1,14 @@
-import init, {
+import {
   hast_to_html,
-  markdown_to_mdast,
+  init,
+  markdownToMdast,
+  materializeHastTree,
+  materializeMdastTree,
   mdast_to_hast,
-} from "../pkg/daifuku.js";
-import { materializeHastTree, materializeMdastTree } from "../arena-reader.ts";
+  mdastToHast,
+} from "../mod.ts";
 import { toHast } from "mdast-util-to-hast";
 import { toHtml } from "hast-util-to-html";
-import { mdastToHast } from "../mdast-to-hast.ts";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
@@ -128,20 +130,20 @@ const G_LARGE = `large  (${byteLabel(LARGE)})`;
 // ---- ヘルパー ----
 
 function daifuku_html(md: string): string {
-  using mdast = markdown_to_mdast(md);
+  using mdast = markdownToMdast(md);
   using hast = mdast_to_hast(mdast);
   return hast_to_html(hast);
 }
 
 function daifuku_mdast_buf(md: string) {
-  using mdast = markdown_to_mdast(md);
+  using mdast = markdownToMdast(md);
   const mdastJs = materializeMdastTree(mdast.to_buffer());
   const hastJs = mdastToHast(mdastJs);
   return toHtml(hastJs);
 }
 
 function daifuku_hast_buf(md: string) {
-  using mdast = markdown_to_mdast(md);
+  using mdast = markdownToMdast(md);
   using hast = mdast_to_hast(mdast);
   const hastJs = materializeHastTree(hast.to_buffer());
   return toHtml(hastJs);
@@ -158,8 +160,8 @@ function satteri_html(md: string): string {
 // ---- ステップ分解用の事前計算 ----
 
 function precompute(md: string) {
-  using mdast = markdown_to_mdast(md);
-  const mdastJs = materializeMdastTree(mdast.to_buffer()) as any;
+  using mdast = markdownToMdast(md);
+  const mdastJs = materializeMdastTree(mdast.to_buffer());
   const hastJs = toHast(mdastJs);
   const hastJs2 = mdastToHast(mdastJs);
   return { mdastJs, hastJs, hastJs2 };
@@ -201,7 +203,7 @@ Deno.bench({
   group: G,
   baseline: true,
 }, () => {
-  using mdast = markdown_to_mdast(LARGE);
+  using mdast = markdownToMdast(LARGE);
   materializeMdastTree(mdast.to_buffer());
 });
 Deno.bench({ name: "② mdast(js) → hast(js) [custom]", group: G }, () => {
