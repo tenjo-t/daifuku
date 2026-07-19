@@ -11,7 +11,7 @@ const packageJson = {
   license: config.license,
   main: input.replace(".ts", ".js"),
   types: input.replace(".ts", ".d.ts"),
-  type: "module",
+  // type: "module",
   files: [
     "js/*.js",
     "js/*.d.ts",
