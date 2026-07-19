@@ -5,7 +5,7 @@ import {
   materializeMdastTree,
   mdastToHast,
   type Options,
-} from "../mod.ts";
+} from "../js/mod.ts";
 import { toHast } from "mdast-util-to-hast";
 import { toHtml } from "hast-util-to-html";
 import { assertHastJsMatch as assertHastMatch } from "./utils.ts";

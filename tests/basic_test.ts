@@ -1,11 +1,11 @@
 import { assertEquals, assertStringIncludes } from "@std/assert";
 import {
-  hast_to_html,
-  hast_to_text,
+  hastHandleToHtml,
+  hastHandleToText,
   init,
   markdownToMdast,
-  mdast_to_hast,
-} from "../mod.ts";
+  mdastHandleToHastHandle,
+} from "../js/mod.ts";
 
 // wasm 初期化（テストスイート全体で一度だけ実行）
 await init();
@@ -15,15 +15,15 @@ await init();
 /** Markdown → HTML を一気に通すパイプライン */
 function toHtml(md: string): string {
   using mdast = markdownToMdast(md);
-  using hast = mdast_to_hast(mdast);
-  return hast_to_html(hast);
+  using hast = mdastHandleToHastHandle(mdast);
+  return hastHandleToHtml(hast);
 }
 
 /** Markdown → プレーンテキストを一気に通すパイプライン */
 function toText(md: string): string {
   using mdast = markdownToMdast(md);
-  using hast = mdast_to_hast(mdast);
-  return hast_to_text(hast);
+  using hast = mdastHandleToHastHandle(mdast);
+  return hastHandleToText(hast);
 }
 
 // ---- テスト ----
@@ -64,8 +64,8 @@ Deno.test("各段階が独立して呼び出せる", () => {
   const md = "hello *world*";
 
   const mdast = markdownToMdast(md);
-  const hast = mdast_to_hast(mdast);
-  const html = hast_to_html(hast);
+  const hast = mdastHandleToHastHandle(mdast);
+  const html = hastHandleToHtml(hast);
   hast.free();
   mdast.free();
 
@@ -87,7 +87,7 @@ Deno.test("MdastHandle.to_json() が unist 互換ツリーを返す", () => {
 
 Deno.test("HastHandle.to_json() が unist 互換ツリーを返す", () => {
   using mdast = markdownToMdast("**bold**");
-  using hast = mdast_to_hast(mdast);
+  using hast = mdastHandleToHastHandle(mdast);
   const tree = JSON.parse(hast.to_json());
 
   assertEquals(tree.type, "root");

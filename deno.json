@@ -4,11 +4,15 @@
   "license": "MIT",
   "nodeModulesDir": "auto",
   "tasks": {
-    "build:wasm": "wasm-pack build --target web --release",
+    "build:wasm": "wasm-pack build -t web -d wasm --release",
+    "build:node": "deno run -A node.ts",
+    "docs": "deno doc --html js/mod.ts",
     "bench": "deno bench --allow-read --allow-env --allow-ffi benchmarks/bench.ts"
   },
   "imports": {
+    "@deno/dnt": "jsr:@deno/dnt@^0.42.3",
     "@std/assert": "jsr:@std/assert@^1.0.19",
+    "@std/fs": "jsr:@std/fs@^1.0.24",
     "hast": "npm:@types/hast@^3.0.5",
     "mdast": "npm:@types/mdast@^4.0.4",
     "hast-util-to-html": "npm:hast-util-to-html@^9.0.5",
@@ -20,5 +24,9 @@
     "satteri": "npm:satteri@^0.9.5",
     "unified": "npm:unified@^11.0.5"
   },
-  "exports": "./mod.ts"
+  "exports": "./js/mod.ts",
+  "publish": {
+    "exclude": ["!wasm/"],
+    "include": ["LICENSE", "js/*", "wasm/daifuku*"]
+  }
 }

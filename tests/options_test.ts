@@ -4,7 +4,7 @@ import {
   markdownToMdast,
   materializeMdastTree,
   type Options,
-} from "../mod.ts";
+} from "../js/mod.ts";
 import {
   assertHastHandleMatch as assertHastMatch,
   assertMdastHandleMatch as assertMdastMatch,

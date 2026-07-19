@@ -3,10 +3,10 @@ import {
   markdownToMdast,
   materializeHastTree,
   materializeMdastTree,
-  mdast_to_hast,
+  mdastHandleToHastHandle,
   mdastToHast,
   type Options,
-} from "../mod.ts";
+} from "../js/mod.ts";
 import {
   type Features,
   markdownToHast as satteriHast,
@@ -48,7 +48,7 @@ export function assertMdastHandleMatch(
 
 export function assertHastHandleMatch(src: string, opts?: Options): void {
   using mdast = markdownToMdast(src, opts);
-  using hast = mdast_to_hast(mdast);
+  using hast = mdastHandleToHastHandle(mdast);
   const actual = materializeHastTree(hast.to_buffer());
   const expected = satteriHast(src, { features: createSatteriFeatures(opts) });
   assertEquals(actual, expected);

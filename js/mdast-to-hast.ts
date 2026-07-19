@@ -93,7 +93,7 @@ function tx(v: string, position?: h.Text["position"]): h.Text {
   return node;
 }
 
-/** MDAST ツリーを HAST ツリーに変換する。 */
+/** Convert an MDAST tree to a HAST tree. */
 export function mdastToHast(tree: ExtendedMdastNodes): h.Nodes {
   const defs: DefMap = new Map();
   const fnCtx: FnCtx = { defs: new Map(), order: new Map(), count: 0 };
@@ -225,7 +225,9 @@ function conv(
       const props: h.Properties = {};
       if (n.lang) props.className = [`language-${n.lang}`];
       const codeEl = el("code", props, [tx(`${n.value ?? ""}\n`)], n.position);
-      if (n.lang) (codeEl as unknown as Record<string, unknown>).data = { lang: n.lang };
+      if (n.lang) {
+        (codeEl as unknown as Record<string, unknown>).data = { lang: n.lang };
+      }
       return el("pre", {}, [codeEl], n.position);
     }
 
@@ -351,7 +353,12 @@ function conv(
         const props: h.Properties = {};
         if (align[i]) props.style = `text-align: ${align[i]}`;
         thKids.push(
-          el("th", props, mapKids(c.children ?? [], defs, fnCtx, true) as h.ElementContent[], c.position),
+          el(
+            "th",
+            props,
+            mapKids(c.children ?? [], defs, fnCtx, true) as h.ElementContent[],
+            c.position,
+          ),
         );
         thKids.push(NL);
       }
@@ -368,7 +375,17 @@ function conv(
           const props: h.Properties = {};
           if (align[j]) props.style = `text-align: ${align[j]}`;
           tdKids.push(
-            el("td", props, mapKids(c.children ?? [], defs, fnCtx, true) as h.ElementContent[], c.position),
+            el(
+              "td",
+              props,
+              mapKids(
+                c.children ?? [],
+                defs,
+                fnCtx,
+                true,
+              ) as h.ElementContent[],
+              c.position,
+            ),
           );
           tdKids.push(NL);
         }

@@ -75,6 +75,7 @@ function refKind(k: number): "shortcut" | "collapsed" | "full" {
 // MDAST materializer
 // ======================================================================
 
+/** Deserialize the binary buffer returned by `MdastHandle.to_buffer()` into an `md.Root` object. */
 export function materializeMdastTree(buf: Uint8Array): md.Root {
   // DataView offsets are relative to buf.byteOffset (= buf logical start).
   const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
@@ -313,6 +314,7 @@ export function materializeMdastTree(buf: Uint8Array): md.Root {
 //
 // Text / Comment / Raw: [SR(8)]
 
+/** Deserialize the binary buffer returned by `HastHandle.to_buffer()` into an `h.Root` object. */
 export function materializeHastTree(buf: Uint8Array): h.Root {
   const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const base = buf.byteOffset;

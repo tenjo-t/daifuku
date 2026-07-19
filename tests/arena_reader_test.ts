@@ -4,8 +4,8 @@ import {
   markdownToMdast,
   materializeHastTree,
   materializeMdastTree,
-  mdast_to_hast,
-} from "../mod.ts";
+  mdastHandleToHastHandle,
+} from "../js/mod.ts";
 import { assertHastHandleMatch, assertMdastHandleMatch } from "./utils.ts";
 
 await init();
@@ -91,7 +91,7 @@ Deno.test("materializeHastTree: to_json() と構造が一致する", () => {
   const src =
     `# Title\n\nParagraph with [link](https://example.com) and **bold**.\n\n\`\`\`js\nconsole.log("hi")\n\`\`\``;
   using mdast = markdownToMdast(src);
-  using hast = mdast_to_hast(mdast);
+  using hast = mdastHandleToHastHandle(mdast);
   const fromBuf = materializeHastTree(hast.to_buffer());
   const fromJson = JSON.parse(hast.to_json());
 

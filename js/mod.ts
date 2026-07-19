@@ -1,15 +1,15 @@
-import type { HastHandle, MdastHandle } from "./pkg/daifuku.d.ts";
+import type { HastHandle, MdastHandle } from "../wasm/daifuku.d.ts";
 
-import init, {
+import {
   hast_to_html,
   hast_to_text,
   markdown_to_mdast,
   mdast_to_hast,
-} from "./pkg/daifuku.js";
+} from "../wasm/daifuku.js";
 import { materializeHastTree, materializeMdastTree } from "./arena-reader.ts";
 import { mdastToHast } from "./mdast-to-hast.ts";
 
-/** satteri-pulldown-cmark の Options bitflags。markdown_to_mdast の第2引数に OR で渡す。 */
+// satteri-pulldown-cmark の Options bitflags。markdown_to_mdast の第2引数に OR で渡す。
 const ParseOptions = {
   TABLES: 1 << 1,
   FOOTNOTES: 1 << 2,
@@ -35,36 +35,57 @@ const ParseOptions = {
   MATH_MULTI_DOLLAR: 1 << 23,
 } as const;
 
+/**
+ * Extensions to enable when parsing Markdown.
+ * Pass `true` to enable an entire feature group, or an object to enable individual options.
+ * All extensions are disabled by default; only CommonMark is processed.
+ */
 export interface Options {
+  /** Smart quotes, dashes, and ellipsis conversion. Pass `true` to enable all. */
   smartPunctuation?: boolean | {
     smartQuotes?: boolean;
     smartDashes?: boolean;
     smartEllipses?: boolean;
   };
+  /** Enable `{#id .class}` heading attribute syntax. */
   headingAttributes?: boolean;
+  /** Enable YAML / TOML front matter parsing. */
   frontmatter?: boolean | {
     yamlMetadata?: boolean;
     plusMetadata?: boolean;
   };
+  /** Enable `$...$` / `$$...$$` math blocks. */
   math?: boolean | {
     mathSingleDollar?: boolean;
     mathMultiDollar?: boolean;
   };
+  /** Enable GFM extensions: tables, footnotes, strikethrough, and task lists. */
   gfm?: boolean | {
     tables?: boolean;
     footnotes?: boolean;
     strikethrough?: boolean;
     tasklists?: boolean;
   };
+  /** Enable definition lists (`term\n:  definition`). */
   definitionList?: boolean;
+  /** Enable superscript via `^text^`. */
   superscript?: boolean;
+  /** Enable subscript via `~text~`. */
   subscript?: boolean;
+  /** Enable WikiLinks via `[[page name]]`. */
   wikilinks?: boolean;
+  /** Enable generic directives via `::: directive`. */
   directive?: boolean;
+  /** Enable MDX syntax (JSX and ES import/export). */
   mdx?: boolean;
+  /** Enable GitHub Alerts (`> [!NOTE]`, etc.). */
   githubAlerts?: boolean;
 }
 
+/**
+ * Parse a Markdown string and return an MDAST handle.
+ * The handle must be released with a `using` declaration or an explicit `.free()` call.
+ */
 export function markdownToMdast(
   source: string,
   options?: Options,
@@ -129,13 +150,29 @@ export function markdownToMdast(
 }
 
 export {
-  hast_to_html,
-  hast_to_text,
-  init,
+  /** Serialize a HAST handle to an HTML string. */
+  hast_to_html as hastHandleToHtml,
+  /** Extract plain text content from a HAST handle. */
+  hast_to_text as hastHandleToText,
+  /** Deserialize a HAST binary buffer into an `h.Root` object. */
   materializeHastTree,
+  /** Deserialize an MDAST binary buffer into an `md.Root` object. */
   materializeMdastTree,
-  mdast_to_hast,
+  /** Convert an MDAST handle into a HAST handle. */
+  mdast_to_hast as mdastHandleToHastHandle,
+  /** Convert a JS MDAST object into a JS HAST object. */
   mdastToHast,
 };
 
 export type { HastHandle, MdastHandle };
+
+/* for deno and web */
+
+import _init from "../wasm/daifuku.js";
+
+/** Initialize the WASM module. Must be awaited once before calling any other function. */
+export function init(
+  ...args: Parameters<typeof _init>
+): ReturnType<typeof _init> {
+  return _init(...args);
+}
