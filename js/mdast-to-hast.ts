@@ -24,34 +24,34 @@ export interface Raw extends h.Literal {
   data?: RawData | undefined;
 }
 
-declare module "hast" {
-  interface RootContentMap {
-    raw: Raw;
-  }
-}
+// declare module "hast" {
+//   interface RootContentMap {
+//     raw: Raw;
+//   }
+// }
 
 // satteri-pulldown-cmark が生成する拡張 MDAST ノード型
-interface MdastYaml extends md.Literal {
+export interface MdastYaml extends md.Literal {
   type: "yaml";
 }
-interface MdastToml extends md.Literal {
+export interface MdastToml extends md.Literal {
   type: "toml";
 }
-interface MdastMath extends md.Literal {
+export interface MdastMath extends md.Literal {
   type: "math";
   meta: string | null;
 }
-interface MdastInlineMath extends md.Literal {
+export interface MdastInlineMath extends md.Literal {
   type: "inlineMath";
 }
-interface MdastSuperscript extends md.Parent {
+export interface MdastSuperscript extends md.Parent {
   type: "superscript";
 }
-interface MdastSubscript extends md.Parent {
+export interface MdastSubscript extends md.Parent {
   type: "subscript";
 }
 
-type ExtendedMdastNodes =
+export type ExtendedMdastNodes =
   | md.Nodes
   | MdastYaml
   | MdastToml
@@ -94,7 +94,7 @@ function tx(v: string, position?: h.Text["position"]): h.Text {
 }
 
 /** Convert an MDAST tree to a HAST tree. */
-export function mdastToHast(tree: ExtendedMdastNodes): h.Nodes {
+export function mdastToHast(tree: ExtendedMdastNodes): h.Nodes | Raw {
   const defs: DefMap = new Map();
   const fnCtx: FnCtx = { defs: new Map(), order: new Map(), count: 0 };
   collectDefs(tree, defs, fnCtx.defs);
@@ -146,7 +146,7 @@ function conv(
   n: ExtendedMdastNodes,
   defs: DefMap,
   fnCtx: FnCtx,
-): h.Nodes | null {
+): h.Nodes | Raw | null {
   switch (n.type) {
     // ---- ブロック ----
 
@@ -219,7 +219,7 @@ function conv(
       return convListItem(n, defs, fnCtx, false);
 
     case "html":
-      return { type: "raw", value: n.value ?? "", position: n.position } as Raw;
+      return { type: "raw", value: n.value ?? "", position: n.position };
 
     case "code": {
       const props: h.Properties = {};

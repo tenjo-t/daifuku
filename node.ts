@@ -65,15 +65,16 @@ await runCommand("deno", {
 });
 
 async function runCommand(
-  ...args: [string, Deno.CommandOptions]
+  command: string,
+  options: Deno.CommandOptions = {},
 ): Promise<void> {
-  const cmd = new Deno.Command(...args);
-  const output = await cmd.output();
-
-  const out = decoder.decode(output.stdout);
-  if (out) console.log(out);
-  const err = decoder.decode(output.stderr);
-  if (err) console.error(err);
+  options.stdout = "piped";
+  options.stderr = "piped";
+  const cmd = new Deno.Command(command, options);
+  const child = cmd.spawn();
+  child.stdout.pipeTo(Deno.stdout.writable, { preventClose: true });
+  child.stderr.pipeTo(Deno.stderr.writable, { preventClose: true });
+  await child.status;
 }
 
 async function denoInfo(root: string): Promise<DenoInfo> {
@@ -115,13 +116,13 @@ async function collectDeps(root: string) {
     if (s.startsWith("npm:")) {
       const specifier = info.redirects[s] ?? s;
       const module = modules[specifier] as DenoModuleNpm;
-      const value = s.slice(s.lastIndexOf("@")+1);
+      const value = s.slice(s.lastIndexOf("@") + 1);
       const key = info.npmPackages[module.npmPackage].name;
       return [key, value];
     }
     // jsr:
     const key = s.slice(5, s.indexOf("@"));
-    const value = s.slice(s.lastIndexOf("@")+1);
+    const value = s.slice(s.lastIndexOf("@") + 1);
     return [key, value];
   }));
 }

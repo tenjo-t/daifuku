@@ -1,4 +1,14 @@
 import type { HastHandle, MdastHandle } from "../wasm/daifuku.d.ts";
+import type {
+  ExtendedMdastNodes,
+  MdastInlineMath,
+  MdastMath,
+  MdastSubscript,
+  MdastSuperscript,
+  MdastToml,
+  MdastYaml,
+  Raw,
+} from "./mdast-to-hast.ts";
 
 import {
   hast_to_html,
@@ -164,7 +174,18 @@ export {
   mdastToHast,
 };
 
-export type { HastHandle, MdastHandle };
+export type {
+  ExtendedMdastNodes,
+  HastHandle,
+  MdastHandle,
+  MdastInlineMath,
+  MdastMath,
+  MdastSubscript,
+  MdastSuperscript,
+  MdastToml,
+  MdastYaml,
+  Raw,
+};
 
 /* for deno and web */
 
