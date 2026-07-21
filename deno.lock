@@ -31,7 +31,8 @@
     "npm:satteri@~0.9.5": "0.9.5",
     "npm:typescript@*": "7.0.2",
     "npm:unified@*": "11.0.5",
-    "npm:unified@^11.0.5": "11.0.5"
+    "npm:unified@^11.0.5": "11.0.5",
+    "npm:vfile@^6.0.3": "6.0.3"
   },
   "jsr": {
     "@david/code-block-writer@13.0.3": {
@@ -772,7 +773,8 @@
       "npm:remark-parse@11",
       "npm:remark-rehype@^11.1.2",
       "npm:satteri@~0.9.5",
-      "npm:unified@^11.0.5"
+      "npm:unified@^11.0.5",
+      "npm:vfile@^6.0.3"
     ]
   }
 }

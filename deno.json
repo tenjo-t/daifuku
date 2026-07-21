@@ -7,6 +7,7 @@
     "build:wasm": "wasm-pack build -t web -d wasm --release",
     "build:node": "deno run -A node.ts",
     "docs": "deno doc --html js/mod.ts",
+    "test": "deno test --allow-read js/",
     "bench": "deno bench --allow-read --allow-env --allow-ffi benchmarks/bench.ts"
   },
   "imports": {
@@ -22,9 +23,13 @@
     "remark-parse": "npm:remark-parse@^11.0.0",
     "remark-rehype": "npm:remark-rehype@^11.1.2",
     "satteri": "npm:satteri@^0.9.5",
-    "unified": "npm:unified@^11.0.5"
+    "unified": "npm:unified@^11.0.5",
+    "vfile": "npm:vfile@^6.0.3"
   },
-  "exports": "./js/mod.ts",
+  "exports": {
+    "./unified": "./js/unified.ts",
+    ".": "./js/mod.ts"
+  },
   "publish": {
     "exclude": ["!wasm/"],
     "include": ["LICENSE", "js/*", "wasm/daifuku*"]
