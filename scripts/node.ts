@@ -1,16 +1,26 @@
 import { copy, emptyDir } from "@std/fs";
-import config from "./deno.json" with { type: "json" };
+import config from "../deno.json" with { type: "json" };
 
 const decoder = new TextDecoder();
 
-const input = "js/mod.ts";
+const input = { ".": "./js/mod.ts", "./unified": "./js/unified.ts" };
+
+const exports = Object.fromEntries(
+  Object.entries(input).map((
+    [k, v],
+  ) => [k, {
+    types: v.replace(".ts", ".d.ts"),
+    default: v.replace(".ts", ".js"),
+  }]),
+);
 
 const packageJson = {
   name: "@tenjot/daifuku",
   version: config.version,
   license: config.license,
-  main: input.replace(".ts", ".js"),
-  types: input.replace(".ts", ".d.ts"),
+  main: exports["."].default,
+  types: exports["."].types,
+  exports,
   // type: "module",
   files: [
     "js/*.js",
@@ -18,6 +28,7 @@ const packageJson = {
     "wasm/daifuku_bg.wasm",
     "wasm/daifuku.js",
     "wasm/daifuku.d.ts",
+    "syntaxes/**/*",
   ],
   dependencies: await collectDeps(input),
 };
@@ -49,6 +60,7 @@ await Promise.all([
     JSON.stringify(tsconfigJson, null, 2),
   ),
   copy("js", "node/js"),
+  copy("syntaxes", "node/syntaxes"),
   Deno.copyFile("README.md", "node/README.md"),
   Deno.copyFile("LICENSE", "node/LICENSE"),
 ]);
@@ -84,8 +96,7 @@ async function denoInfo(root: string): Promise<DenoInfo> {
   return JSON.parse(txt) as DenoInfo;
 }
 
-async function collectDeps(root: string) {
-  const info = await denoInfo(root);
+function extractNpmOrJsr(info: DenoInfo): Record<string, string> {
   const modules = Object.fromEntries(info.modules.map((m) => [m.specifier, m]));
   const dependencies: string[] = [];
 
@@ -125,6 +136,19 @@ async function collectDeps(root: string) {
     const value = s.slice(s.lastIndexOf("@") + 1);
     return [key, value];
   }));
+}
+
+async function collectDeps(
+  roots: Record<string, string>,
+): Promise<Record<string, string>> {
+  let deps: Record<string, string> = {};
+
+  for (const root of Object.values(roots)) {
+    const info = await denoInfo(root);
+    deps = { ...deps, ...extractNpmOrJsr(info) };
+  }
+
+  return deps;
 }
 
 interface DenoInfo {

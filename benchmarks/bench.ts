@@ -1,12 +1,12 @@
 import {
-  hast_to_html,
+  hastHandleToHtml,
   init,
   markdownToMdast,
   materializeHastTree,
   materializeMdastTree,
-  mdast_to_hast,
+  mdastHandleToHastHandle,
   mdastToHast,
-} from "../mod.ts";
+} from "../js/mod.ts";
 import { toHast } from "mdast-util-to-hast";
 import { toHtml } from "hast-util-to-html";
 import { unified } from "unified";
@@ -17,9 +17,7 @@ import { markdownToHtml } from "satteri";
 
 // ---- 初期化 ----
 
-await init({
-  module_or_path: new URL("../pkg/daifuku_bg.wasm", import.meta.url),
-});
+await init();
 
 const remarkProcessor = unified()
   .use(remarkParse)
@@ -131,8 +129,8 @@ const G_LARGE = `large  (${byteLabel(LARGE)})`;
 
 function daifuku_html(md: string): string {
   using mdast = markdownToMdast(md);
-  using hast = mdast_to_hast(mdast);
-  return hast_to_html(hast);
+  using hast = mdastHandleToHastHandle(mdast);
+  return hastHandleToHtml(hast);
 }
 
 function daifuku_mdast_buf(md: string) {
@@ -144,7 +142,7 @@ function daifuku_mdast_buf(md: string) {
 
 function daifuku_hast_buf(md: string) {
   using mdast = markdownToMdast(md);
-  using hast = mdast_to_hast(mdast);
+  using hast = mdastHandleToHastHandle(mdast);
   const hastJs = materializeHastTree(hast.to_buffer());
   return toHtml(hastJs);
 }

@@ -5,15 +5,18 @@
   "nodeModulesDir": "auto",
   "tasks": {
     "build:wasm": "wasm-pack build -t web -d wasm --release",
-    "build:node": "deno run -A node.ts",
+    "build:syntaxes": "deno run -A scripts/collect-syntaxes.ts",
+    "build": "deno task build:wasm && deno task build:syntaxes",
+    "build:node": "deno run -A scripts/node.ts",
     "docs": "deno doc --html js/mod.ts",
-    "test": "deno test --allow-read js/",
+    "test": "deno test --allow-read --allow-env --allow-ffi tests/",
     "bench": "deno bench --allow-read --allow-env --allow-ffi benchmarks/bench.ts"
   },
   "imports": {
     "@deno/dnt": "jsr:@deno/dnt@^0.42.3",
     "@std/assert": "jsr:@std/assert@^1.0.19",
     "@std/fs": "jsr:@std/fs@^1.0.24",
+    "@std/path": "jsr:@std/path@^1.0.8",
     "hast": "npm:@types/hast@^3.0.5",
     "mdast": "npm:@types/mdast@^4.0.4",
     "hast-util-to-html": "npm:hast-util-to-html@^9.0.5",
@@ -31,7 +34,7 @@
     ".": "./js/mod.ts"
   },
   "publish": {
-    "exclude": ["!wasm/"],
-    "include": ["LICENSE", "js/*", "wasm/daifuku*"]
+    "exclude": ["!wasm/", "!syntaxes/"],
+    "include": ["LICENSE", "js/*", "wasm/daifuku*", "syntaxes/**/*"]
   }
 }
