@@ -70,6 +70,7 @@ const index = mod.indexOf("/* for deno and web */");
 if (index !== -1) {
   await Deno.writeTextFile("node/js/mod.ts", mod.slice(0, index));
 }
+await Deno.remove("node/js/highlight.ts");
 
 await runCommand("deno", {
   cwd: "node",

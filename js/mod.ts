@@ -21,10 +21,6 @@ import {
 } from "../wasm/daifuku.js";
 import { materializeHastTree, materializeMdastTree } from "./arena-reader.ts";
 import { mdastToHast } from "./mdast-to-hast.ts";
-import {
-  highlightCodeBlocks as _highlightCodeBlocksAsync,
-} from "./highlight.ts";
-export type { HighlightCodeBlocksOptions, SyntaxLoader } from "./highlight.ts";
 
 // satteri-pulldown-cmark の Options bitflags。markdown_to_mdast の第2引数に OR で渡す。
 const ParseOptions = {
@@ -167,13 +163,6 @@ export function markdownToMdast(
 }
 
 export {
-  /**
-   * Apply syntax highlighting to all code blocks in an MDAST handle.
-   * Syntax files are fetched on demand from the `syntaxes/` directory (or via a
-   * custom loader) and registered once per language per session.
-   * Insert between `markdownToMdast` and `mdastHandleToHastHandle`.
-   */
-  _highlightCodeBlocksAsync as highlightCodeBlocks,
   /** Register a `.sublime-syntax` YAML string into the active syntax set. */
   add_syntax as addSyntax,
   /** Return unique language tokens from all code blocks as a JSON array string. */
@@ -217,3 +206,14 @@ export function init(
 ): ReturnType<typeof _init> {
   return _init(...args);
 }
+
+export {
+  /**
+   * Apply syntax highlighting to all code blocks in an MDAST handle.
+   * Syntax files are fetched on demand from the `syntaxes/` directory (or via a
+   * custom loader) and registered once per language per session.
+   * Insert between `markdownToMdast` and `mdastHandleToHastHandle`.
+   */
+  highlightCodeBlocks,
+} from "./highlight.ts";
+export type { HighlightCodeBlocksOptions, SyntaxLoader } from "./highlight.ts";
