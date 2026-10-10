@@ -11,13 +11,14 @@ import {
 
 export function markdownParse(this: Processor, options?: Options) {
   this.parser = function (document) {
-    return materializeMdastTree(
-      markdownToMdast(String(document ?? ""), options).to_buffer(),
-    );
+    using mdast = markdownToMdast(String(document ?? ""), options);
+    return materializeMdastTree(mdast.to_buffer());
   };
 }
 
-export function mdastToHast(destination?: Processor) {
+export function mdastToHast(
+  destination?: Processor,
+): (tree: MdastRoot, file: VFile) => Promise<void> | HastRoot {
   if (destination && "run" in destination) {
     return async function (tree: MdastRoot, file: VFile) {
       const hastTree = toHast(tree);

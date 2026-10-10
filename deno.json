@@ -10,10 +10,12 @@
     "build:node": "deno run -A scripts/node.ts",
     "docs": "deno doc --html js/mod.ts",
     "test": "deno test --allow-read --allow-env --allow-ffi tests/",
-    "bench": "deno bench --allow-read --allow-env --allow-ffi benchmarks/bench.ts"
+    "bench": "deno bench --allow-read --allow-env --allow-ffi benchmarks/bench.ts",
+    "bench:highlight": "deno bench  --allow-read --allow-env --allow-ffi benchmarks/highlight.ts"
   },
   "imports": {
     "@deno/dnt": "jsr:@deno/dnt@^0.42.3",
+    "@shikijs/rehype": "npm:@shikijs/rehype@^4.3.1",
     "@std/assert": "jsr:@std/assert@^1.0.19",
     "@std/fs": "jsr:@std/fs@^1.0.24",
     "@std/path": "jsr:@std/path@^1.0.8",
