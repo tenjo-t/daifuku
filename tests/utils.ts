@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert";
+import assert from "node:assert/strict";
 import {
   markdownToMdast,
   materializeHastTree,
@@ -43,7 +43,7 @@ export function assertMdastHandleMatch(
   using mdast = markdownToMdast(src, opts);
   const actual = materializeMdastTree(mdast.to_buffer());
   const expected = satteriMdast(src, { features: createSatteriFeatures(opts) });
-  assertEquals(actual, expected);
+  assert.deepEqual(actual, expected);
 }
 
 export function assertHastHandleMatch(src: string, opts?: Options): void {
@@ -51,7 +51,7 @@ export function assertHastHandleMatch(src: string, opts?: Options): void {
   using hast = mdastHandleToHastHandle(mdast);
   const actual = materializeHastTree(hast.to_buffer());
   const expected = satteriHast(src, { features: createSatteriFeatures(opts) });
-  assertEquals(actual, expected);
+  assert.deepEqual(actual, expected);
 }
 
 export function assertHastJsMatch(src: string, opts?: Options): void {
@@ -59,5 +59,5 @@ export function assertHastJsMatch(src: string, opts?: Options): void {
   const mdastJs = materializeMdastTree(mdast.to_buffer());
   const actual = mdastToHast(mdastJs);
   const expected = satteriHast(src, { features: createSatteriFeatures(opts) });
-  assertEquals(actual, expected);
+  assert.deepEqual(actual, expected);
 }

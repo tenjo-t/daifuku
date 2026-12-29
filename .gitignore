@@ -1,6 +1,5 @@
 target
 node_modules
-docs
-node
+dist
 syntaxes
 demo.html

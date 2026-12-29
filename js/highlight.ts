@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import type { MdastHandle } from "../wasm/daifuku.js";
 import {
   add_syntax,
@@ -9,17 +10,25 @@ import {
 // Default syntax base URL: syntaxes/ directory next to this package root
 const DEFAULT_SYNTAXES_URL = new URL("../syntaxes/", import.meta.url);
 
+/** Read a text resource. `fetch` in Node.js does not support `file:` URLs. */
+async function readText(url: URL): Promise<string | null> {
+  if (url.protocol === "file:") return await readFile(url, "utf8");
+  const res = await fetch(url);
+  return res.ok ? await res.text() : null;
+}
+
 let manifestCache: Record<string, string> | null = null;
 
 async function loadManifest(base: URL): Promise<Record<string, string>> {
   if (manifestCache) return manifestCache;
-  const res = await fetch(new URL("manifest.json", base));
-  if (!res.ok) throw new Error(`Failed to load syntax manifest: ${res.status}`);
-  manifestCache = await res.json();
+  const url = new URL("manifest.json", base);
+  const text = await readText(url);
+  if (text === null) throw new Error(`Failed to load syntax manifest: ${url}`);
+  manifestCache = JSON.parse(text);
   return manifestCache!;
 }
 
-/** Tracks in-flight fetches to prevent duplicate loads of the same syntax. */
+/** Tracks in-flight reads to prevent duplicate loads of the same syntax. */
 const loadingCache = new Map<string, Promise<void>>();
 
 async function ensureSyntax(
@@ -42,10 +51,7 @@ async function ensureSyntax(
     } else {
       const manifest = await loadManifest(base);
       const relPath = manifest[key];
-      if (relPath) {
-        const res = await fetch(new URL(relPath, base));
-        if (res.ok) yaml = await res.text();
-      }
+      if (relPath) yaml = await readText(new URL(relPath, base));
     }
     if (yaml) {
       try {
@@ -84,9 +90,9 @@ export interface HighlightCodeBlocksOptions {
  * Apply syntax highlighting to all code blocks in an MDAST handle.
  *
  * Language syntaxes are loaded on demand: for each language found in the document,
- * the corresponding `.sublime-syntax` file is fetched from the `syntaxes/` directory
+ * the corresponding `.sublime-syntax` file is read from the `syntaxes/` directory
  * (or via the custom `loader`) and registered once. Subsequent calls for the same
- * language skip the fetch.
+ * language skip the read.
  *
  * Returns a new handle where `code` nodes are replaced with `html` nodes containing
  * syntect-highlighted HTML. Insert between `markdownToMdast` and `mdastHandleToHastHandle`.

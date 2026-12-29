@@ -1,13 +1,13 @@
 import {
   hastHandleToHtml,
   highlightCodeBlocks,
-  init,
   markdownToMdast,
   materializeHastTree,
   materializeMdastTree,
   mdastHandleToHastHandle,
   mdastToHast,
 } from "../js/mod.ts";
+import { bench, do_not_optimize, group, run, summary } from "mitata";
 import { toHtml } from "hast-util-to-html";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
@@ -17,11 +17,9 @@ import rehypeStringify from "rehype-stringify";
 import {
   markdownParse,
   mdastToHast as mdastToHastPlugin,
-} from "@tenjo/daifuku/unified";
+} from "../js/unified.ts";
 
 // ---- 初期化 ----
-
-await init();
 
 const remarkProcessor = unified()
   .use(remarkParse)
@@ -196,43 +194,52 @@ for (
     [G_LARGE, LARGE],
   ] as [string, string][]
 ) {
-  Deno.bench(
-    { name: "daifuku → html", group: label, baseline: true },
-    async () => {
-      await daifuku_html(input);
-    },
+  summary(() =>
+    group(label, () => {
+      bench(
+        "daifuku → html",
+        async () => do_not_optimize(await daifuku_html(input)),
+      ).baseline(true);
+      bench(
+        "daifuku → mdast+buf → html",
+        async () => do_not_optimize(await daifuku_mdast_buf(input)),
+      );
+      bench(
+        "daifuku → hast+buf → html",
+        async () => do_not_optimize(await daifuku_hast_buf(input)),
+      );
+      bench(
+        "remark  → html",
+        async () => do_not_optimize(await remark_html(input)),
+      );
+      bench(
+        "daifuku → shiki → html",
+        async () => do_not_optimize(await daifuku_shiki(input)),
+      );
+    })
   );
-  Deno.bench({ name: "daifuku → mdast+buf → html", group: label }, async () => {
-    await daifuku_mdast_buf(input);
-  });
-  Deno.bench({ name: "daifuku → hast+buf → html", group: label }, async () => {
-    await daifuku_hast_buf(input);
-  });
-  Deno.bench({ name: "remark  → html", group: label }, async () => {
-    await remark_html(input);
-  });
-  Deno.bench({ name: "daifuku → shiki → html", group: label }, async () => {
-    await daifuku_shiki(input);
-  });
 }
 
 // ---- [Group 2] パイプラインのステップ分解 (LARGE) ----
 // highlight_code_blocks の JS ラッパー版 と raw WASM 版の両方を計測し、
 // JS オーバーヘッド（manifest 参照・Promise 等）を可視化する。
 
-const G_STEPS = `steps: ${G_LARGE}`;
-Deno.bench({ name: "① md → mdast", group: G_STEPS, baseline: true }, () => {
-  using _ = markdownToMdast(LARGE);
-});
-Deno.bench(
-  { name: "② mdast → highlighted (JS wrapper)", group: G_STEPS },
-  async () => {
-    using _ = await highlightCodeBlocks(preLarge.mdast);
-  },
+summary(() =>
+  group(`steps: ${G_LARGE}`, () => {
+    bench("① md → mdast", () => {
+      using _ = markdownToMdast(LARGE);
+    }).baseline(true);
+    bench("② mdast → highlighted (JS wrapper)", async () => {
+      using _ = await highlightCodeBlocks(preLarge.mdast);
+    });
+    bench("③ highlighted → hast", () => {
+      using _ = mdastHandleToHastHandle(preLarge.highlighted);
+    });
+    bench(
+      "④ hast → html",
+      () => do_not_optimize(hastHandleToHtml(preLarge.hast)),
+    );
+  })
 );
-Deno.bench({ name: "③ highlighted → hast", group: G_STEPS }, () => {
-  using _ = mdastHandleToHastHandle(preLarge.highlighted);
-});
-Deno.bench({ name: "④ hast → html", group: G_STEPS }, () => {
-  hastHandleToHtml(preLarge.hast);
-});
+
+await run();

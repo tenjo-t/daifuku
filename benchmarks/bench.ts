@@ -1,12 +1,12 @@
 import {
   hastHandleToHtml,
-  init,
   markdownToMdast,
   materializeHastTree,
   materializeMdastTree,
   mdastHandleToHastHandle,
   mdastToHast,
 } from "../js/mod.ts";
+import { bench, do_not_optimize, group, run, summary } from "mitata";
 import { toHast } from "mdast-util-to-hast";
 import { toHtml } from "hast-util-to-html";
 import { unified } from "unified";
@@ -16,8 +16,6 @@ import rehypeStringify from "rehype-stringify";
 import { markdownToHtml } from "satteri";
 
 // ---- 初期化 ----
-
-await init();
 
 const remarkProcessor = unified()
   .use(remarkParse)
@@ -176,37 +174,41 @@ for (
     [G_LARGE, LARGE],
   ] as [string, string][]
 ) {
-  Deno.bench({ name: "daifuku → html", group: label, baseline: true }, () => {
-    daifuku_html(input);
-  });
-  Deno.bench({ name: "daifuku → mdast+buf → html", group: label }, () => {
-    daifuku_mdast_buf(input);
-  });
-  Deno.bench({ name: "daifuku → hast+buf → html", group: label }, () => {
-    daifuku_hast_buf(input);
-  });
-  Deno.bench({ name: "remark  → html", group: label }, () => {
-    remark_html(input);
-  });
-  Deno.bench({ name: "satteri → html", group: label }, () => {
-    satteri_html(input);
-  });
+  summary(() =>
+    group(label, () => {
+      bench("daifuku → html", () => do_not_optimize(daifuku_html(input)))
+        .baseline(true);
+      bench(
+        "daifuku → mdast+buf → html",
+        () => do_not_optimize(daifuku_mdast_buf(input)),
+      );
+      bench(
+        "daifuku → hast+buf → html",
+        () => do_not_optimize(daifuku_hast_buf(input)),
+      );
+      bench("remark  → html", () => do_not_optimize(remark_html(input)));
+      bench("satteri → html", () => do_not_optimize(satteri_html(input)));
+    })
+  );
 }
 
 // ---- js-hast パイプラインのステップ分解 ----
 
-const G = `steps: ${G_LARGE}`;
-Deno.bench({
-  name: "① md → mdast(js) [wasm parse + buf materialize]",
-  group: G,
-  baseline: true,
-}, () => {
-  using mdast = markdownToMdast(LARGE);
-  materializeMdastTree(mdast.to_buffer());
-});
-Deno.bench({ name: "② mdast(js) → hast(js) [custom]", group: G }, () => {
-  mdastToHast(preLarge.mdastJs);
-});
-Deno.bench({ name: "③ hast(js) → html [hast-util-to-html]", group: G }, () => {
-  toHtml(preLarge.hastJs);
-});
+summary(() =>
+  group(`steps: ${G_LARGE}`, () => {
+    bench("① md → mdast(js) [wasm parse + buf materialize]", () => {
+      using mdast = markdownToMdast(LARGE);
+      do_not_optimize(materializeMdastTree(mdast.to_buffer()));
+    }).baseline(true);
+    bench(
+      "② mdast(js) → hast(js) [custom]",
+      () => do_not_optimize(mdastToHast(preLarge.mdastJs)),
+    );
+    bench(
+      "③ hast(js) → html [hast-util-to-html]",
+      () => do_not_optimize(toHtml(preLarge.hastJs)),
+    );
+  })
+);
+
+await run();

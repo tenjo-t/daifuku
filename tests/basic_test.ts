@@ -1,14 +1,11 @@
-import { assertEquals, assertStringIncludes } from "@std/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import {
   hastHandleToHtml,
   hastHandleToText,
-  init,
   markdownToMdast,
   mdastHandleToHastHandle,
 } from "../js/mod.ts";
-
-// wasm 初期化（テストスイート全体で一度だけ実行）
-await init();
 
 // ---- ヘルパー ----
 
@@ -28,39 +25,39 @@ function toText(md: string): string {
 
 // ---- テスト ----
 
-Deno.test("見出し → <h1> タグが生成される", () => {
+test("見出し → <h1> タグが生成される", () => {
   const html = toHtml("# Hello");
-  assertStringIncludes(html, "<h1>Hello</h1>");
+  assert.ok(html.includes("<h1>Hello</h1>"));
 });
 
-Deno.test("強調 → <strong> タグが生成される", () => {
+test("強調 → <strong> タグが生成される", () => {
   const html = toHtml("**bold**");
-  assertStringIncludes(html, "<strong>bold</strong>");
+  assert.ok(html.includes("<strong>bold</strong>"));
 });
 
-Deno.test("リンク → <a> タグが生成される", () => {
+test("リンク → <a> タグが生成される", () => {
   const html = toHtml("[example](https://example.com)");
-  assertStringIncludes(html, 'href="https://example.com"');
-  assertStringIncludes(html, ">example</a>");
+  assert.ok(html.includes('href="https://example.com"'));
+  assert.ok(html.includes(">example</a>"));
 });
 
-Deno.test("コードブロック → <code> タグが生成される", () => {
+test("コードブロック → <code> タグが生成される", () => {
   const html = toHtml("`code`");
-  assertStringIncludes(html, "<code>code</code>");
+  assert.ok(html.includes("<code>code</code>"));
 });
 
-Deno.test("空文字列 → 空の HTML が返る", () => {
+test("空文字列 → 空の HTML が返る", () => {
   const html = toHtml("");
-  assertEquals(html, "");
+  assert.deepEqual(html, "");
 });
 
-Deno.test("hast_to_text はタグを除いたテキストを返す", () => {
+test("hast_to_text はタグを除いたテキストを返す", () => {
   const text = toText("# Hello\n\nWorld");
-  assertStringIncludes(text, "Hello");
-  assertStringIncludes(text, "World");
+  assert.ok(text.includes("Hello"));
+  assert.ok(text.includes("World"));
 });
 
-Deno.test("各段階が独立して呼び出せる", () => {
+test("各段階が独立して呼び出せる", () => {
   const md = "hello *world*";
 
   const mdast = markdownToMdast(md);
@@ -69,53 +66,53 @@ Deno.test("各段階が独立して呼び出せる", () => {
   hast.free();
   mdast.free();
 
-  assertStringIncludes(html, "<em>world</em>");
+  assert.ok(html.includes("<em>world</em>"));
 });
 
 // ---- to_json テスト ----
 
-Deno.test("MdastHandle.to_json() が unist 互換ツリーを返す", () => {
+test("MdastHandle.to_json() が unist 互換ツリーを返す", () => {
   using mdast = markdownToMdast("# Hello\n\nworld");
   const tree = JSON.parse(mdast.to_json());
 
-  assertEquals(tree.type, "root");
-  assertEquals(tree.children[0].type, "heading");
-  assertEquals(tree.children[0].depth, 1);
-  assertEquals(tree.children[0].children[0].type, "text");
-  assertEquals(tree.children[0].children[0].value, "Hello");
+  assert.deepEqual(tree.type, "root");
+  assert.deepEqual(tree.children[0].type, "heading");
+  assert.deepEqual(tree.children[0].depth, 1);
+  assert.deepEqual(tree.children[0].children[0].type, "text");
+  assert.deepEqual(tree.children[0].children[0].value, "Hello");
 });
 
-Deno.test("HastHandle.to_json() が unist 互換ツリーを返す", () => {
+test("HastHandle.to_json() が unist 互換ツリーを返す", () => {
   using mdast = markdownToMdast("**bold**");
   using hast = mdastHandleToHastHandle(mdast);
   const tree = JSON.parse(hast.to_json());
 
-  assertEquals(tree.type, "root");
+  assert.deepEqual(tree.type, "root");
   // <p><strong>bold</strong></p>
   const p = tree.children[0];
-  assertEquals(p.type, "element");
-  assertEquals(p.tagName, "p");
+  assert.deepEqual(p.type, "element");
+  assert.deepEqual(p.tagName, "p");
   const strong = p.children[0];
-  assertEquals(strong.type, "element");
-  assertEquals(strong.tagName, "strong");
-  assertEquals(strong.children[0].type, "text");
-  assertEquals(strong.children[0].value, "bold");
+  assert.deepEqual(strong.type, "element");
+  assert.deepEqual(strong.tagName, "strong");
+  assert.deepEqual(strong.children[0].type, "text");
+  assert.deepEqual(strong.children[0].value, "bold");
 });
 
-Deno.test("to_json() でリンクの url と title が取れる", () => {
+test("to_json() でリンクの url と title が取れる", () => {
   using mdast = markdownToMdast('[text](https://example.com "title")');
   const tree = JSON.parse(mdast.to_json());
   const link = tree.children[0].children[0]; // root > paragraph > link
-  assertEquals(link.type, "link");
-  assertEquals(link.url, "https://example.com");
-  assertEquals(link.title, "title");
+  assert.deepEqual(link.type, "link");
+  assert.deepEqual(link.url, "https://example.com");
+  assert.deepEqual(link.title, "title");
 });
 
-Deno.test("to_json() でコードブロックの lang と value が取れる", () => {
+test("to_json() でコードブロックの lang と value が取れる", () => {
   using mdast = markdownToMdast("```rust\nfn main() {}\n```");
   const tree = JSON.parse(mdast.to_json());
   const code = tree.children[0]; // root > code
-  assertEquals(code.type, "code");
-  assertEquals(code.lang, "rust");
-  assertStringIncludes(code.value, "fn main()");
+  assert.deepEqual(code.type, "code");
+  assert.deepEqual(code.lang, "rust");
+  assert.ok(code.value.includes("fn main()"));
 });

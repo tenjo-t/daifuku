@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["js"],
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "rootDir": "js",
+    "outDir": "dist"
+  }
+}

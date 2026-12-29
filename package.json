@@ -1,0 +1,64 @@
+{
+  "name": "@tenjot/daifuku",
+  "version": "0.1.4",
+  "description": "A fast, CommonMark-compliant Markdown processing pipeline compiled to WebAssembly.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tenjo-t/daifuku.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "main": "./dist/mod.js",
+  "types": "./dist/mod.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/mod.d.ts",
+      "default": "./dist/mod.js"
+    },
+    "./unified": {
+      "types": "./dist/unified.d.ts",
+      "default": "./dist/unified.js"
+    }
+  },
+  "files": [
+    "dist",
+    "wasm/daifuku_bg.wasm",
+    "wasm/daifuku.js",
+    "wasm/daifuku.d.ts",
+    "wasm/package.json",
+    "syntaxes"
+  ],
+  "scripts": {
+    "build:wasm": "wasm-pack build -t nodejs -d wasm --release",
+    "build:syntaxes": "node scripts/collect-syntaxes.ts",
+    "build:js": "tsc -p tsconfig.build.json",
+    "build": "npm run build:wasm && npm run build:syntaxes && npm run build:js",
+    "typecheck": "tsc",
+    "test": "node --test \"tests/*{_,.}test.ts\"",
+    "bench": "node --expose-gc benchmarks/bench.ts",
+    "bench:highlight": "node --expose-gc benchmarks/highlight.ts",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "@types/hast": "^3.0.5",
+    "@types/mdast": "^4.0.4",
+    "unified": "^11.0.5",
+    "vfile": "^6.0.3"
+  },
+  "devDependencies": {
+    "@shikijs/rehype": "^4.3.1",
+    "@types/node": "^24.0.0",
+    "hast-util-to-html": "^9.0.5",
+    "mdast-util-to-hast": "^13.2.1",
+    "mitata": "^1.0.34",
+    "rehype-stringify": "^10.0.1",
+    "remark-parse": "^11.0.0",
+    "remark-rehype": "^11.1.2",
+    "satteri": "^0.9.5",
+    "typescript": "^7.0.2",
+    "wasm-pack": "^0.15.2"
+  }
+}

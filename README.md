@@ -6,33 +6,21 @@ Markdown → MDAST → HAST → HTML / plain text, exposed as four independent f
 
 ## Installation
 
-```ts
-// Deno / JSR
-import {
-  init,
-  markdownToMdast,
-  mdastHandleToHastHandle,
-  hastHandleToHtml,
-} from "jsr:@tenjo/daifuku";
+Requires Node.js 22.12 or later.
 
-// npm (Node.js / Bun)
-// npm install @tenjo/daifuku
-import { init, markdownToMdast, mdastHandleToHastHandle, hastHandleToHtml } from "@tenjo/daifuku";
+```sh
+npm install @tenjot/daifuku
 ```
 
 ## Quick start
 
 ```ts
 import {
-  init,
   markdownToMdast,
   mdastHandleToHastHandle,
   hastHandleToHtml,
   hastHandleToText,
-} from "@tenjo/daifuku";
-
-// Initialize the WASM module once at startup
-await init();
+} from "@tenjot/daifuku";
 
 // Markdown → HTML
 {
@@ -74,9 +62,7 @@ using mdast = markdownToMdast(source, {
 To work with the AST on the JS side, materialize it from the binary buffer:
 
 ```ts
-import { init, markdownToMdast, materializeMdastTree, mdastToHast } from "@tenjo/daifuku";
-
-await init();
+import { markdownToMdast, materializeMdastTree, mdastToHast } from "@tenjot/daifuku";
 
 using mdast = markdownToMdast("**bold**");
 const mdastJs = materializeMdastTree(mdast.to_buffer()); // md.Root
@@ -85,13 +71,21 @@ const hastJs = mdastToHast(mdastJs); // h.Root
 
 ## Building from source
 
-Requires [Rust](https://www.rust-lang.org/tools/install), [wasm-pack](https://rustwasm.github.io/wasm-pack/), and [Deno](https://deno.com/).
+Requires [Rust](https://www.rust-lang.org/tools/install) and [Node.js](https://nodejs.org/) 24 or later. The tests run the TypeScript sources directly, and the sources use `using` declarations that Node.js 22 cannot parse.
 
 ```sh
-deno task build:wasm
+npm install
+npm run build
+npm test
 ```
 
-The compiled WASM and JS glue code are output to `wasm/`.
+`npm run build` runs these three steps, which you can also run one at a time:
+
+| Command | Output |
+|---|---|
+| `npm run build:wasm` | WASM and its JS glue code in `wasm/` |
+| `npm run build:syntaxes` | Syntax definitions from GitHub in `syntaxes/` |
+| `npm run build:js` | JavaScript and type declarations in `dist/` |
 
 ## License
 

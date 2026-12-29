@@ -1,4 +1,4 @@
-import type { HastHandle, MdastHandle } from "../wasm/daifuku.d.ts";
+import type { HastHandle, MdastHandle } from "../wasm/daifuku.js";
 import type {
   ExtendedMdastNodes,
   MdastInlineMath,
@@ -196,21 +196,10 @@ export type {
   Raw,
 };
 
-/* for deno and web */
-
-import _init from "../wasm/daifuku.js";
-
-/** Initialize the WASM module. Must be awaited once before calling any other function. */
-export function init(
-  ...args: Parameters<typeof _init>
-): ReturnType<typeof _init> {
-  return _init(...args);
-}
-
 export {
   /**
    * Apply syntax highlighting to all code blocks in an MDAST handle.
-   * Syntax files are fetched on demand from the `syntaxes/` directory (or via a
+   * Syntax files are read on demand from the `syntaxes/` directory (or via a
    * custom loader) and registered once per language per session.
    * Insert between `markdownToMdast` and `mdastHandleToHastHandle`.
    */

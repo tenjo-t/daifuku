@@ -1,0 +1,15 @@
+{
+  "include": ["js", "tests", "benchmarks", "scripts"],
+  "compilerOptions": {
+    "module": "nodenext",
+    "target": "es2025",
+    "lib": ["ESNext"],
+    "types": ["node"],
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "rewriteRelativeImportExtensions": true
+  }
+}

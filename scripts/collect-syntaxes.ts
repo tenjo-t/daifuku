@@ -7,21 +7,22 @@
  * Processing order: 02_Extra first (higher priority), then 01_Packages fills gaps.
  *
  * Usage:
- *   deno run -A scripts/collect-syntaxes.ts
- *   GITHUB_TOKEN=ghp_xxx deno run -A scripts/collect-syntaxes.ts
+ *   node scripts/collect-syntaxes.ts
+ *   GITHUB_TOKEN=ghp_xxx node scripts/collect-syntaxes.ts
  */
 
-import { emptyDir, ensureDir } from "@std/fs";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 
 const OUT_DIR = "syntaxes";
 
-const headers: HeadersInit = { "User-Agent": "daifuku-build" };
-const token = Deno.env.get("GITHUB_TOKEN");
+const headers: Record<string, string> = { "User-Agent": "daifuku-build" };
+const token = process.env.GITHUB_TOKEN;
 if (token) {
-  (headers as Record<string, string>)["Authorization"] = `Bearer ${token}`;
+  headers["Authorization"] = `Bearer ${token}`;
 }
 
-await emptyDir(OUT_DIR);
+await rm(OUT_DIR, { recursive: true, force: true });
+await mkdir(OUT_DIR, { recursive: true });
 
 // ---------- GitHub helpers ----------
 
@@ -102,7 +103,7 @@ async function collectSyntaxes(
 
   console.log(`  Found ${syntaxFiles.length} .sublime-syntax files.`);
 
-  await ensureDir(`${OUT_DIR}/${outSubDir}`);
+  await mkdir(`${OUT_DIR}/${outSubDir}`, { recursive: true });
 
   let count = 0;
   for (const entry of syntaxFiles) {
@@ -134,8 +135,10 @@ async function collectSyntaxes(
 
     // Ensure parent directory exists
     const lastSlash = outPath.lastIndexOf("/");
-    if (lastSlash > 0) await ensureDir(outPath.slice(0, lastSlash));
-    await Deno.writeTextFile(outPath, content);
+    if (lastSlash > 0) {
+      await mkdir(outPath.slice(0, lastSlash), { recursive: true });
+    }
+    await writeFile(outPath, content);
 
     const tokens = new Set<string>();
     if (name) tokens.add(name.toLowerCase());
@@ -156,7 +159,6 @@ async function collectSyntaxes(
 
 // ---------- Main ----------
 
-await ensureDir(OUT_DIR);
 const manifest: Record<string, string> = {};
 
 // 1. sublimehq/Packages — pinned to the same commit bat uses, where HTML.sublime-syntax
@@ -188,7 +190,7 @@ const batCount = await collectSyntaxes(
 console.log(`  ${batCount} files saved to ${OUT_DIR}/02_Extra/`);
 
 // Write manifest (sorted keys)
-await Deno.writeTextFile(
+await writeFile(
   `${OUT_DIR}/manifest.json`,
   JSON.stringify(manifest, Object.keys(manifest).sort(), 2) + "\n",
 );

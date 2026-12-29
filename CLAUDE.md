@@ -9,7 +9,7 @@
 ## 絶対制約
 
 - **NAPI 禁止**: `node-gyp`、`.node` ネイティブアドオン、`napi-rs` 等は一切使用しない。`satteri-napi-binding` クレートは参照・依存しない。
-- 生成物は標準の `WebAssembly.instantiate` / wasm-bindgen グルーコードのみで Node.js / Deno / Bun のいずれからもロードできる状態を保つこと。新しい依存を追加する際は、この制約を壊さないか都度確認する。
+- 生成物は標準の `WebAssembly.instantiate` / wasm-bindgen グルーコードのみで Node.js からロードできる状態を保つこと。対象ランタイムは Node.js のみとする。新しい依存を追加する際は、この制約を壊さないか都度確認する。
 
 ## 採用技術・クレート
 
@@ -27,8 +27,15 @@
 ## ビルド
 
 ```bash
-wasm-pack build --target web --release
+npm run build:wasm      # wasm-pack build -t nodejs → wasm/
+npm run build:syntaxes  # GitHub から構文定義を取得 → syntaxes/
+npm run build:js        # tsc → dist/
+npm run typecheck
+npm test
 ```
+
+- `wasm/` は CommonJS で出力される。ルートの `package.json` は `"type": "module"` なので、`wasm/package.json` を npm パッケージに必ず含める。
+- テストとベンチマークは TypeScript を Node.js で直接実行する。`using` 宣言を使うため Node.js 24 以上が必要。
 
 - ターゲットは常に `wasm32-unknown-unknown` であることを確認する(`wasm-pack build` の出力ログで確認可能)。
 - `Cargo.toml` に WASI 系 crate(`wasi`, `wasmer*` 等)や NAPI 系 crate(`napi`, `napi-derive`, `node-bindgen` 等)を追加しないこと。CI やレビューでこれらが依存グラフに紛れ込んでいないか確認する。
