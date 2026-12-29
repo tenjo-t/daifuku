@@ -1,25 +1,12 @@
-import {
-  hastHandleToHtml,
-  highlightCodeBlocks,
-  markdownToMdast,
-  materializeHastTree,
-  materializeMdastTree,
-  mdastHandleToHastHandle,
-  mdastToHast,
-} from "../js/mod.ts";
 import { bench, do_not_optimize, group, run, summary } from "mitata";
-import { toHtml } from "hast-util-to-html";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import rehypeShiki from "@shikijs/rehype";
 import rehypeStringify from "rehype-stringify";
-import {
-  markdownParse,
-  mdastToHast as mdastToHastPlugin,
-} from "../js/unified.ts";
+import { markdownParse, mdastToHast } from "../js/unified.ts";
 
-// ---- 初期化 ----
+// 同じ Shiki を使い、パーサーと HAST 変換の違いだけを比べる。
 
 const remarkProcessor = unified()
   .use(remarkParse)
@@ -29,7 +16,7 @@ const remarkProcessor = unified()
 
 const daifukuProcessor = unified()
   .use(markdownParse)
-  .use(mdastToHastPlugin)
+  .use(mdastToHast)
   .use(rehypeShiki, { theme: "vitesse-dark" })
   .use(rehypeStringify);
 
@@ -134,59 +121,6 @@ const G_SMALL = `small  (${byteLabel(SMALL)})`;
 const G_MEDIUM = `medium (${byteLabel(MEDIUM)})`;
 const G_LARGE = `large  (${byteLabel(LARGE)})`;
 
-// ---- ウォームアップ: 全言語のシンタックスをロードしてキャッシュ ----
-
-{
-  using mdast = markdownToMdast(MEDIUM);
-  await highlightCodeBlocks(mdast);
-}
-
-// ---- ヘルパー ----
-
-async function daifuku_html(md: string): Promise<string> {
-  using mdast = markdownToMdast(md);
-  using highlighted = await highlightCodeBlocks(mdast);
-  using hast = mdastHandleToHastHandle(highlighted);
-  return hastHandleToHtml(hast);
-}
-
-async function daifuku_mdast_buf(md: string): Promise<string> {
-  using mdast = markdownToMdast(md);
-  using highlighted = await highlightCodeBlocks(mdast);
-  const mdastJs = materializeMdastTree(highlighted.to_buffer());
-  const hastJs = mdastToHast(mdastJs);
-  return toHtml(hastJs);
-}
-
-async function daifuku_hast_buf(md: string): Promise<string> {
-  using mdast = markdownToMdast(md);
-  using highlighted = await highlightCodeBlocks(mdast);
-  using hast = mdastHandleToHastHandle(highlighted);
-  const hastJs = materializeHastTree(hast.to_buffer());
-  return toHtml(hastJs);
-}
-
-async function remark_html(md: string): Promise<string> {
-  return String(await remarkProcessor.process(md));
-}
-
-async function daifuku_shiki(md: string): Promise<string> {
-  return String(await daifukuProcessor.process(md));
-}
-
-// ---- ステップ分解用の事前計算 ----
-
-async function precompute(md: string) {
-  const mdast = markdownToMdast(md);
-  const highlighted = await highlightCodeBlocks(mdast);
-  const hast = mdastHandleToHastHandle(highlighted);
-  return { mdast, highlighted, hast };
-}
-
-const preLarge = await precompute(LARGE);
-
-// ---- [Group 1] フルパイプライン比較 ----
-
 for (
   const [label, input] of [
     [G_SMALL, SMALL],
@@ -197,49 +131,15 @@ for (
   summary(() =>
     group(label, () => {
       bench(
-        "daifuku → html",
-        async () => do_not_optimize(await daifuku_html(input)),
+        "daifuku → shiki → html",
+        async () => do_not_optimize(await daifukuProcessor.process(input)),
       ).baseline(true);
       bench(
-        "daifuku → mdast+buf → html",
-        async () => do_not_optimize(await daifuku_mdast_buf(input)),
-      );
-      bench(
-        "daifuku → hast+buf → html",
-        async () => do_not_optimize(await daifuku_hast_buf(input)),
-      );
-      bench(
-        "remark  → html",
-        async () => do_not_optimize(await remark_html(input)),
-      );
-      bench(
-        "daifuku → shiki → html",
-        async () => do_not_optimize(await daifuku_shiki(input)),
+        "remark  → shiki → html",
+        async () => do_not_optimize(await remarkProcessor.process(input)),
       );
     })
   );
 }
-
-// ---- [Group 2] パイプラインのステップ分解 (LARGE) ----
-// highlight_code_blocks の JS ラッパー版 と raw WASM 版の両方を計測し、
-// JS オーバーヘッド（manifest 参照・Promise 等）を可視化する。
-
-summary(() =>
-  group(`steps: ${G_LARGE}`, () => {
-    bench("① md → mdast", () => {
-      using _ = markdownToMdast(LARGE);
-    }).baseline(true);
-    bench("② mdast → highlighted (JS wrapper)", async () => {
-      using _ = await highlightCodeBlocks(preLarge.mdast);
-    });
-    bench("③ highlighted → hast", () => {
-      using _ = mdastHandleToHastHandle(preLarge.highlighted);
-    });
-    bench(
-      "④ hast → html",
-      () => do_not_optimize(hastHandleToHtml(preLarge.hast)),
-    );
-  })
-);
 
 await run();

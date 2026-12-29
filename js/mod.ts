@@ -11,9 +11,6 @@ import type {
 } from "./mdast-to-hast.ts";
 
 import {
-  add_syntax,
-  get_code_languages,
-  has_syntax,
   hast_to_html,
   hast_to_text,
   markdown_to_mdast,
@@ -163,12 +160,6 @@ export function markdownToMdast(
 }
 
 export {
-  /** Register a `.sublime-syntax` YAML string into the active syntax set. */
-  add_syntax as addSyntax,
-  /** Return unique language tokens from all code blocks as a JSON array string. */
-  get_code_languages as getCodeLanguages,
-  /** Return true if a syntax for the given token is already loaded. */
-  has_syntax as hasSyntax,
   /** Serialize a HAST handle to an HTML string. */
   hast_to_html as hastHandleToHtml,
   /** Extract plain text content from a HAST handle. */
@@ -195,14 +186,3 @@ export type {
   MdastYaml,
   Raw,
 };
-
-export {
-  /**
-   * Apply syntax highlighting to all code blocks in an MDAST handle.
-   * Syntax files are read on demand from the `syntaxes/` directory (or via a
-   * custom loader) and registered once per language per session.
-   * Insert between `markdownToMdast` and `mdastHandleToHastHandle`.
-   */
-  highlightCodeBlocks,
-} from "./highlight.ts";
-export type { HighlightCodeBlocksOptions, SyntaxLoader } from "./highlight.ts";

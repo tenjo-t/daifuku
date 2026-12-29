@@ -4,7 +4,6 @@ import {
   materializeHastTree,
   materializeMdastTree,
   mdastHandleToHastHandle,
-  mdastToHast,
   type Options,
 } from "../js/mod.ts";
 import {
@@ -36,12 +35,19 @@ function createSatteriFeatures(opts?: Options): Features {
   return features;
 }
 
+/** satteri は変換用の `data` を持たないので、比較の前に取り除く。 */
+function dropConversionData(node: any): void {
+  if (node.data?.hName) delete node.data;
+  node.children?.forEach(dropConversionData);
+}
+
 export function assertMdastHandleMatch(
   src: string,
   opts?: Options,
 ): void {
   using mdast = markdownToMdast(src, opts);
   const actual = materializeMdastTree(mdast.to_buffer());
+  dropConversionData(actual);
   const expected = satteriMdast(src, { features: createSatteriFeatures(opts) });
   assert.deepEqual(actual, expected);
 }
@@ -50,14 +56,6 @@ export function assertHastHandleMatch(src: string, opts?: Options): void {
   using mdast = markdownToMdast(src, opts);
   using hast = mdastHandleToHastHandle(mdast);
   const actual = materializeHastTree(hast.to_buffer());
-  const expected = satteriHast(src, { features: createSatteriFeatures(opts) });
-  assert.deepEqual(actual, expected);
-}
-
-export function assertHastJsMatch(src: string, opts?: Options): void {
-  using mdast = markdownToMdast(src, opts);
-  const mdastJs = materializeMdastTree(mdast.to_buffer());
-  const actual = mdastToHast(mdastJs);
   const expected = satteriHast(src, { features: createSatteriFeatures(opts) });
   assert.deepEqual(actual, expected);
 }

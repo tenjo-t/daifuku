@@ -6,6 +6,22 @@
 
 そこそこ高速な Markdown 処理パイプラインを構築する。CommonMark 完全準拠を最優先し、Markdown → MDAST → HAST → HTML / プレーンテキスト という4段階の変換を、それぞれ独立した関数として提供する。
 
+## 方針
+
+daifuku は「satteri の Rust コア」と「unified の JS 資産」をつなぐ薄い WASM 層である。
+
+- satteri との違いは2点に絞る。WASM が唯一の実装で WASI / NAPI に依存しないことと、既存の remark / rehype プラグインがそのまま動くこと。
+- JS 側のツリーは、形も位置情報も remark と一致させる。基準は satteri ではなく remark の実際の出力とする。
+- JS で済む処理は unified の既存パッケージに任せ、自作しない。
+- satteri のクレートは定期的に最新へ更新する。バッファ形式が変わったら `js/arena-reader.ts` も合わせる。
+
+次のものは作らない。
+
+- 独自のプラグイン API と独自の構文拡張
+- シンタックスハイライト(Shiki などの rehype プラグインを使う)
+- MDX のコンパイル(satteri を使う)
+- satteri のネイティブ版との速度競争
+
 ## 絶対制約
 
 - **NAPI 禁止**: `node-gyp`、`.node` ネイティブアドオン、`napi-rs` 等は一切使用しない。`satteri-napi-binding` クレートは参照・依存しない。
@@ -28,7 +44,6 @@
 
 ```bash
 npm run build:wasm      # wasm-pack build -t nodejs → wasm/
-npm run build:syntaxes  # GitHub から構文定義を取得 → syntaxes/
 npm run build:js        # tsc → dist/
 npm run typecheck
 npm test
@@ -53,4 +68,4 @@ npm test
 - Rust 側は `wasm-bindgen` の関数シグネチャで `Result<String, JsValue>` を返し、パース/デシリアライズ失敗時は握りつぶさず JS 側にエラーメッセージを伝える。
 - 4つの変換関数(`markdown_to_mdast` / `mdast_to_hast` / `hast_to_html` / `hast_to_text`)は独立して呼び出せる状態を維持する。内部で勝手にパイプライン全体を1関数にまとめない(用途によって途中段階だけ使いたいケースがあるため)。
 - 新しい Markdown 拡張機能(テーブル、脚注等)を有効化する際は `Options` の変更のみで対応し、パーサー自体には手を入れない。
-- テストは CommonMark spec test スイートを基準に追加・確認する。
+- テストは CommonMark spec test スイートを基準に追加・確認する。`tests/commonmark_test.ts` は Rust 経路と JS 経路の両方で全652例を検証する。

@@ -116,3 +116,12 @@ test("to_json() でコードブロックの lang と value が取れる", () => 
   assert.deepEqual(code.lang, "rust");
   assert.ok(code.value.includes("fn main()"));
 });
+
+test("to_json() の offset は UTF-16 単位になる", () => {
+  using mdast = markdownToMdast("😀 日本 *x*");
+  using hast = mdastHandleToHastHandle(mdast);
+  for (const handle of [mdast, hast]) {
+    const { end } = JSON.parse(handle.to_json()).children[0].position;
+    assert.deepEqual(end, { line: 1, column: 10, offset: 9 });
+  }
+});

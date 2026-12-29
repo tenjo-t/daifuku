@@ -1,9 +1,20 @@
-use satteri_arena::{Arena, Hast, Mdast, StringRef};
-use satteri_arena::node::ArenaNode;
+use satteri_arena::{Arena, ArenaKind, Hast, LineIndex, Mdast, StringRef};
 use satteri_ast::{hast::codec as hast_codec, mdast};
 use serde_json::{json, Value};
 
 // ---- 共通ヘルパー ----
+
+/// Arena のオフセットは UTF-8 バイト単位なので、unist が要求する UTF-16 単位に変換した複製を返す。
+pub fn with_utf16_offsets<K: ArenaKind>(arena: &Arena<K>) -> Arena<K> {
+    let mut out = arena.clone();
+    let index = LineIndex::from_source(arena.source());
+    let mut cursor = index.cursor();
+    for node in &mut out.nodes {
+        node.start_offset = cursor.byte_to_utf16_offset(node.start_offset);
+        node.end_offset = cursor.byte_to_utf16_offset(node.end_offset);
+    }
+    out
+}
 
 fn opt_str_mdast(arena: &Arena<Mdast>, sr: StringRef) -> Value {
     if sr.is_empty() {
@@ -37,8 +48,13 @@ fn reference_type_str(kind: u8) -> &'static str {
     }
 }
 
-/// position フィールドを Value に追加して返す。start_line == 0 なら何もしない。
-fn with_position(mut v: Value, node: &ArenaNode) -> Value {
+/// data と position があれば Value に追加して返す。
+fn with_common_fields<K: ArenaKind>(mut v: Value, arena: &Arena<K>, node_id: u32) -> Value {
+    let data = arena.get_node_data(node_id);
+    if let Some(data) = data.and_then(|bytes| serde_json::from_slice(bytes).ok()) {
+        v["data"] = data;
+    }
+    let node = arena.get_node(node_id);
     if node.start_line != 0 {
         v["position"] = json!({
             "start": {
@@ -161,7 +177,7 @@ pub fn serialize_mdast(arena: &Arena<Mdast>, node_id: u32) -> Value {
         24 => json!({ "type": "delete", "children": mdast_children(arena, node_id) }),
         _ => json!({ "type": "unknown", "_nodeType": node.node_type }),
     };
-    with_position(v, node)
+    with_common_fields(v, arena, node_id)
 }
 
 // ---- HAST シリアライザ ----
@@ -239,5 +255,5 @@ pub fn serialize_hast(arena: &Arena<Hast>, node_id: u32) -> Value {
         }
         _ => json!({ "type": "unknown", "_nodeType": node.node_type }),
     };
-    with_position(v, node)
+    with_common_fields(v, arena, node_id)
 }

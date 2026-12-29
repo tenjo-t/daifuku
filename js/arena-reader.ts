@@ -8,436 +8,399 @@
  * satteri-arena `raw_buffer.rs` / `node.rs` and the codec layouts
  * in satteri-ast `mdast/codec.rs` and `hast/codec.rs`.
  *
- * All byte offsets held by DataView are relative to buf.byteOffset
- * (i.e. relative to the logical start of the buffer), which matches
- * the offsets stored in the header fields.
- *
- * Known limitation: start_offset / end_offset in the buffer are
- * Unicode code-point indices. JS substring() uses UTF-16 code-unit
- * indices, so supplementary-plane characters (emoji, etc.) can
- * cause off-by-one results in source-derived text values.
+ * Node offsets and string refs are UTF-16 code units, so they index JS
+ * strings directly and match unist positions.
  */
 
 import type md from "mdast";
 import type h from "hast";
+import type { Data, Position } from "unist";
 
-const _dec = new TextDecoder();
+// ---- Header (all u32 LE, byte offsets) ----
 
-// ---- Header field byte offsets (all u32 LE, 52-byte header) ----
+const MAGIC = 0x5241444d; // "MDAR"
+const FORMAT_VERSION = 1;
+const KIND_MDAST = 1;
+const KIND_HAST = 2;
+const OFFSET_UNIT_UTF16 = 0;
 
-const H_NODE_STRUCT_SZ = 8;
-const H_NODE_COUNT = 12;
-const H_NODES_OFF = 16;
-const H_CHILDREN_COUNT = 20;
-const H_CHILDREN_OFF = 24;
-const H_TYPE_DATA_LEN = 28;
-const H_TYPE_DATA_OFF = 32;
-const H_POOL_LEN = 36;
-const H_POOL_OFF = 40;
+const H_MAGIC = 0;
+const H_KIND = 4;
+const H_FORMAT_VERSION = 8;
+const H_OFFSET_UNIT = 12;
+const H_NODE_STRUCT_SZ = 16;
+const H_NODES_OFF = 24;
+const H_CHILDREN_OFF = 32;
+const H_TYPE_DATA_OFF = 40;
+const H_POOL_LEN = 44;
+const H_POOL_OFF = 48;
+const H_NODE_DATA_COUNT = 56;
+const H_NODE_DATA_OFF = 60;
+const H_SIZE = 64;
 
-// ---- ArenaNode field offsets within each 52-byte slot ----
+// ---- ArenaNode field offsets within each slot ----
 
-const N_NODE_TYPE = 4;      // u8 (3-byte pad follows)
-const N_START_OFFSET = 12;  // code-point offset
-const N_END_OFFSET = 16;    // code-point offset
-const N_START_LINE = 20;    // u32 LE, 1-indexed (0 = no position)
-const N_START_COL = 24;     // u32 LE, 1-indexed
-const N_END_LINE = 28;      // u32 LE, 1-indexed
-const N_END_COL = 32;       // u32 LE, 1-indexed
+const N_NODE_TYPE = 4; // u8 (3-byte pad follows)
+const N_START_OFFSET = 12;
+const N_END_OFFSET = 16;
+const N_START_LINE = 20; // 1-indexed (0 = no position)
+const N_START_COL = 24;
+const N_END_LINE = 28;
+const N_END_COL = 32;
 const N_CHILDREN_START = 36;
 const N_CHILDREN_COUNT = 40;
 const N_DATA_OFFSET = 44;
-const N_DATA_LEN = 48;
 
-// ---- helpers ----
+const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
-function u32v(v: DataView, off: number): number {
-  return v.getUint32(off, true);
+/** Accessors for one node. `at` is relative to the node's type data. */
+interface Fields {
+  /** Materialize the children in order. */
+  kids(): unknown[];
+  u8(at: number): number;
+  u32(at: number): number;
+  /** Resolve the StringRef (offset: u32, len: u32) at `at`. */
+  str(at: number): string;
 }
 
-/** Decode pool bytes [off .. off+len] to a string, or null if len===0. */
-function mkStr(pool: Uint8Array, off: number, len: number): string | null {
-  return len === 0 ? null : _dec.decode(pool.subarray(off, off + len));
-}
+type Build = (nodeType: number, fields: Fields) => object;
 
-/** Read a StringRef (8 bytes: u32 LE offset, u32 LE len) from `src` at `at`. */
-function readSR(src: Uint8Array, at: number): [number, number] {
-  const dv = new DataView(src.buffer, src.byteOffset + at, 8);
-  return [dv.getUint32(0, true), dv.getUint32(4, true)];
-}
+function materialize(buf: Uint8Array, kind: number, build: Build): unknown {
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const u32 = (at: number) => view.getUint32(at, true);
 
-/** reference_kind → mdast referenceType (codec.rs: 0=Shortcut, 1=Collapsed, 2=Full) */
-function refKind(k: number): "shortcut" | "collapsed" | "full" {
-  return k === 0 ? "shortcut" : k === 1 ? "collapsed" : "full";
+  if (
+    buf.byteLength < H_SIZE || u32(H_MAGIC) !== MAGIC || u32(H_KIND) !== kind ||
+    u32(H_FORMAT_VERSION) !== FORMAT_VERSION ||
+    u32(H_OFFSET_UNIT) !== OFFSET_UNIT_UTF16
+  ) {
+    const handle = kind === KIND_MDAST ? "MdastHandle" : "HastHandle";
+    throw new TypeError(`Expected a buffer from ${handle}.to_buffer()`);
+  }
+
+  const nodeSize = u32(H_NODE_STRUCT_SZ);
+  const nodesOff = u32(H_NODES_OFF);
+  const childrenOff = u32(H_CHILDREN_OFF);
+  const typeDataOff = u32(H_TYPE_DATA_OFF);
+  const poolOff = u32(H_POOL_OFF);
+  const pool = decoder.decode(
+    buf.subarray(poolOff, poolOff + u32(H_POOL_LEN)),
+  );
+
+  // Per-node JSON blobs: [node_id: u32][len: u32][bytes...]
+  const nodeData = new Map<number, Data>();
+  for (let i = u32(H_NODE_DATA_COUNT), at = u32(H_NODE_DATA_OFF); i > 0; i--) {
+    const end = at + 8 + u32(at + 4);
+    nodeData.set(
+      u32(at),
+      JSON.parse(decoder.decode(buf.subarray(at + 8, end))),
+    );
+    at = end;
+  }
+
+  function visit(id: number): unknown {
+    const slot = nodesOff + id * nodeSize;
+    const typeData = typeDataOff + u32(slot + N_DATA_OFFSET);
+
+    const node = build(view.getUint8(slot + N_NODE_TYPE), {
+      kids() {
+        const start = childrenOff + u32(slot + N_CHILDREN_START) * 4;
+        const count = u32(slot + N_CHILDREN_COUNT);
+        const out: unknown[] = [];
+        for (let i = 0; i < count; i++) out.push(visit(u32(start + i * 4)));
+        return out;
+      },
+      u8: (at) => view.getUint8(typeData + at),
+      u32: (at) => u32(typeData + at),
+      str(at) {
+        const start = u32(typeData + at);
+        return pool.substring(start, start + u32(typeData + at + 4));
+      },
+    }) as { data?: Data; position?: Position };
+
+    const data = nodeData.get(id);
+    if (data) node.data = { ...node.data, ...data };
+
+    if (u32(slot + N_START_LINE) !== 0) {
+      node.position = {
+        start: {
+          line: u32(slot + N_START_LINE),
+          column: u32(slot + N_START_COL),
+          offset: u32(slot + N_START_OFFSET),
+        },
+        end: {
+          line: u32(slot + N_END_LINE),
+          column: u32(slot + N_END_COL),
+          offset: u32(slot + N_END_OFFSET),
+        },
+      };
+    }
+    return node;
+  }
+
+  return visit(0);
 }
 
 // ======================================================================
-// MDAST materializer
+// MDAST
 // ======================================================================
+
+const REFERENCE_TYPES = ["shortcut", "collapsed", "full"];
+const COLUMN_ALIGNS = [null, "left", "right", "center"];
+
+// Nodes outside mdast-util-to-hast's built-in set carry `data.hName`, so that it and
+// remark-rehype can convert them without extra handlers.
+const buildMdast: Build = (nodeType, { kids, u8, u32, str }) => {
+  switch (nodeType) {
+    case 0:
+      return { type: "root", children: kids() };
+    case 1:
+      return { type: "paragraph", children: kids() };
+    case 2:
+      return { type: "heading", depth: u8(0), children: kids() };
+    case 3:
+      return { type: "thematicBreak" };
+    case 4:
+      return { type: "blockquote", children: kids() };
+    // [start:u32][ordered:u8][spread:u8]
+    case 5: {
+      const ordered = u8(4) !== 0;
+      return {
+        type: "list",
+        ordered,
+        start: ordered ? u32(0) : null,
+        spread: u8(5) !== 0,
+        children: kids(),
+      };
+    }
+    // [checked:u8][spread:u8], checked: 0=unchecked, 1=checked, 2=not a task
+    case 6: {
+      const checked = u8(0);
+      return {
+        type: "listItem",
+        spread: u8(1) !== 0,
+        checked: checked === 2 ? null : checked === 1,
+        children: kids(),
+      };
+    }
+    case 7:
+      return { type: "html", value: str(0) };
+    case 8:
+      return {
+        type: "code",
+        lang: str(0) || null,
+        meta: str(8) || null,
+        value: str(16),
+      };
+    case 9:
+      return {
+        type: "definition",
+        url: str(0),
+        title: str(8) || null,
+        identifier: str(16),
+        label: str(24),
+      };
+    case 10:
+      return { type: "text", value: str(0) };
+    case 11:
+      return { type: "emphasis", children: kids() };
+    case 12:
+      return { type: "strong", children: kids() };
+    case 13:
+      return { type: "inlineCode", value: str(0) };
+    case 14:
+      return { type: "break" };
+    case 15:
+      return {
+        type: "link",
+        url: str(0),
+        title: str(8) || null,
+        children: kids(),
+      };
+    case 16:
+      return {
+        type: "image",
+        url: str(0),
+        alt: str(8),
+        title: str(16) || null,
+      };
+    case 17:
+      return {
+        type: "linkReference",
+        identifier: str(0),
+        label: str(8),
+        referenceType: REFERENCE_TYPES[u8(16)],
+        children: kids(),
+      };
+    case 18:
+      return {
+        type: "imageReference",
+        identifier: str(0),
+        label: str(8),
+        referenceType: REFERENCE_TYPES[u8(16)],
+        alt: str(20),
+      };
+    case 19:
+      return {
+        type: "footnoteDefinition",
+        identifier: str(0),
+        label: str(8),
+        children: kids(),
+      };
+    case 20:
+      return { type: "footnoteReference", identifier: str(0), label: str(8) };
+    // [align_count:u32] + align_count × [ColumnAlign:u8]
+    case 21: {
+      const align = [];
+      for (let i = 0; i < u32(0); i++) align.push(COLUMN_ALIGNS[u8(4 + i)]);
+      return { type: "table", align, children: kids() };
+    }
+    case 22:
+      return { type: "tableRow", children: kids() };
+    case 23:
+      return { type: "tableCell", children: kids() };
+    case 24:
+      return { type: "delete", children: kids() };
+    case 25:
+      return { type: "yaml", value: str(0) };
+    case 26:
+      return { type: "toml", value: str(0) };
+    // [meta:SR][value:SR]。data は remark-math と同じ形
+    case 27: {
+      const value = str(8);
+      return {
+        type: "math",
+        meta: str(0) || null,
+        value,
+        data: {
+          hName: "pre",
+          hChildren: [{
+            type: "element",
+            tagName: "code",
+            properties: { className: ["language-math", "math-display"] },
+            children: [{ type: "text", value }],
+          }],
+        },
+      };
+    }
+    case 28: {
+      const value = str(8);
+      return {
+        type: "inlineMath",
+        value,
+        data: {
+          hName: "code",
+          hProperties: { className: ["language-math", "math-inline"] },
+          hChildren: [{ type: "text", value }],
+        },
+      };
+    }
+    case 30:
+      return directive("containerDirective");
+    case 31:
+      return directive("leafDirective");
+    case 32:
+      return directive("textDirective");
+    case 33:
+      return { type: "superscript", children: kids(), data: { hName: "sup" } };
+    case 34:
+      return { type: "subscript", children: kids(), data: { hName: "sub" } };
+    case 35:
+      return {
+        type: "descriptionList",
+        children: kids(),
+        data: { hName: "dl" },
+      };
+    case 36:
+      return {
+        type: "descriptionTerm",
+        children: kids(),
+        data: { hName: "dt" },
+      };
+    case 37:
+      return {
+        type: "descriptionDetails",
+        spread: u8(0) !== 0,
+        children: kids(),
+        data: { hName: "dd" },
+      };
+    default:
+      return { type: "unknown", _nodeType: nodeType };
+  }
+
+  // [name:SR][attr_count:u32][_pad:u32] + attr_count × [key:SR][value:SR]
+  function directive(type: string) {
+    const attributes: Record<string, string> = {};
+    for (let i = 0; i < u32(8); i++) {
+      attributes[str(16 + i * 16)] = str(24 + i * 16);
+    }
+    return { type, name: str(0), attributes, children: kids() };
+  }
+};
 
 /** Deserialize the binary buffer returned by `MdastHandle.to_buffer()` into an `md.Root` object. */
 export function materializeMdastTree(buf: Uint8Array): md.Root {
-  // DataView offsets are relative to buf.byteOffset (= buf logical start).
-  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-  const base = buf.byteOffset; // for typed-array constructors that need absolute offsets
-
-  const nodeSz = u32v(view, H_NODE_STRUCT_SZ);
-  const nodesOff = u32v(view, H_NODES_OFF);
-  const childrenOff = u32v(view, H_CHILDREN_OFF);
-  const childrenCnt = u32v(view, H_CHILDREN_COUNT);
-  const typeDataOff = u32v(view, H_TYPE_DATA_OFF);
-  const typeDataLen = u32v(view, H_TYPE_DATA_LEN);
-  const poolOff = u32v(view, H_POOL_OFF);
-  const poolLen = u32v(view, H_POOL_LEN);
-
-  // Typed array views into the buffer sections (absolute ArrayBuffer offsets)
-  const pool = new Uint8Array(buf.buffer, base + poolOff, poolLen);
-  const childArr = new Uint32Array(buf.buffer, base + childrenOff, childrenCnt);
-  const typeData = new Uint8Array(buf.buffer, base + typeDataOff, typeDataLen);
-
-  /** Read a u32 field from node slot (offset relative to buf start). */
-  function nf(id: number, field: number): number {
-    return u32v(view, nodesOff + id * nodeSz + field);
-  }
-
-  function nodeTypeByte(id: number): number {
-    return view.getUint8(nodesOff + id * nodeSz + N_NODE_TYPE);
-  }
-
-  function dataSlice(id: number): Uint8Array {
-    const off = nf(id, N_DATA_OFFSET);
-    const len = nf(id, N_DATA_LEN);
-    return typeData.subarray(off, off + len);
-  }
-
-  /** Resolve a StringRef at byte offset `at` in `data` through the pool. */
-  function sp(data: Uint8Array, at: number): string | null {
-    const [off, len] = readSR(data, at);
-    return mkStr(pool, off, len);
-  }
-
-  function kids(id: number): unknown[] {
-    const start = nf(id, N_CHILDREN_START);
-    const count = nf(id, N_CHILDREN_COUNT);
-    const out: unknown[] = [];
-    for (let i = 0; i < count; i++) out.push(buildMdast(childArr[start + i]));
-    return out;
-  }
-
-  function buildMdast(id: number): unknown {
-    const node = buildNode(id);
-    if (node !== null && node !== undefined) {
-      const startLine = nf(id, N_START_LINE);
-      if (startLine !== 0) {
-        (node as Record<string, unknown>).position = {
-          start: {
-            line: startLine,
-            column: nf(id, N_START_COL),
-            offset: nf(id, N_START_OFFSET),
-          },
-          end: {
-            line: nf(id, N_END_LINE),
-            column: nf(id, N_END_COL),
-            offset: nf(id, N_END_OFFSET),
-          },
-        };
-      }
-    }
-    return node;
-  }
-
-  function buildNode(id: number): unknown {
-    const ty = nodeTypeByte(id);
-    const d = dataSlice(id);
-
-    switch (ty) {
-      case 0:
-        return { type: "root", children: kids(id) };
-      case 1:
-        return { type: "paragraph", children: kids(id) };
-      case 2:
-        return { type: "heading", depth: d[0], children: kids(id) };
-      case 3:
-        return { type: "thematicBreak" };
-      case 4:
-        return { type: "blockquote", children: kids(id) };
-      case 5: {
-        const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
-        const start = dv.getUint32(0, true);
-        const ordered = d[4] !== 0;
-        const spread = d[5] !== 0;
-        return {
-          type: "list",
-          ordered,
-          start: ordered ? start : null,
-          spread,
-          children: kids(id),
-        };
-      }
-      case 6: {
-        // checked: 0=unchecked(false), 1=checked(true), 2+=not-task(null)  ← codec.rs 定義
-        const cb = d[0];
-        return {
-          type: "listItem",
-          spread: d[1] !== 0,
-          checked: cb === 0 ? false : cb === 1 ? true : null,
-          children: kids(id),
-        };
-      }
-      case 7:
-        return { type: "html", value: sp(d, 0) ?? "" };
-      // code: [lang:SR][meta:SR][value:SR][fence_char:u8][_pad:3] = 28B
-      case 8:
-        return {
-          type: "code",
-          lang: sp(d, 0),
-          meta: sp(d, 8),
-          value: sp(d, 16),
-        };
-      // definition: [url:SR][title:SR][identifier:SR][label:SR] = 32B
-      case 9:
-        return {
-          type: "definition",
-          url: sp(d, 0),
-          title: sp(d, 8),
-          identifier: sp(d, 16),
-          label: sp(d, 24),
-        };
-      case 10:
-        return { type: "text", value: sp(d, 0) ?? "" };
-      case 11:
-        return { type: "emphasis", children: kids(id) };
-      case 12:
-        return { type: "strong", children: kids(id) };
-      case 13:
-        return { type: "inlineCode", value: sp(d, 0) ?? "" };
-      case 14:
-        return { type: "break" };
-      // link: [url:SR][title:SR] = 16B
-      case 15:
-        return {
-          type: "link",
-          url: sp(d, 0),
-          title: sp(d, 8),
-          children: kids(id),
-        };
-      // image: [url:SR][alt:SR][title:SR] = 24B
-      case 16:
-        return {
-          type: "image",
-          url: sp(d, 0),
-          alt: sp(d, 8),
-          title: sp(d, 16),
-        };
-      // linkReference: [identifier:SR][label:SR][refKind:u8][_pad:3] = 20B
-      case 17:
-        return {
-          type: "linkReference",
-          identifier: sp(d, 0),
-          label: sp(d, 8),
-          referenceType: refKind(d[16]),
-          children: kids(id),
-        };
-      // imageReference: 20B ReferenceData + [alt:SR] = 28B
-      case 18:
-        return {
-          type: "imageReference",
-          identifier: sp(d, 0),
-          label: sp(d, 8),
-          referenceType: refKind(d[16]),
-          alt: sp(d, 20),
-        };
-      // footnoteDefinition: [identifier:SR][label:SR] = 16B
-      case 19:
-        return {
-          type: "footnoteDefinition",
-          identifier: sp(d, 0),
-          label: sp(d, 8),
-          children: kids(id),
-        };
-      // footnoteReference: [identifier:SR][label:SR][referenceKind:u8][_pad:3] = 20B
-      // satteri は footnoteReference に referenceType を含めないため省略する
-      case 20:
-        return {
-          type: "footnoteReference",
-          identifier: sp(d, 0),
-          label: sp(d, 8),
-        };
-      // table: [align_count:u32(4)] + align_count × [ColumnAlign:u8]
-      // ColumnAlign: None=0→null, Left=1, Right=2, Center=3
-      case 21: {
-        const alignCount = new DataView(d.buffer, d.byteOffset, 4).getUint32(0, true);
-        const align: (string | null)[] = [];
-        for (let i = 0; i < alignCount; i++) {
-          const v = d[4 + i];
-          align.push(v === 1 ? "left" : v === 2 ? "right" : v === 3 ? "center" : null);
-        }
-        return { type: "table", align, children: kids(id) };
-      }
-      case 22:
-        return { type: "tableRow", children: kids(id) };
-      case 23:
-        return { type: "tableCell", children: kids(id) };
-      case 24:
-        return { type: "delete", children: kids(id) };
-      // yaml/toml: [value:SR] = 8B (html と同じレイアウト)
-      case 25:
-        return { type: "yaml", value: sp(d, 0) ?? "" };
-      case 26:
-        return { type: "toml", value: sp(d, 0) ?? "" };
-      // math (block): MathData [meta:SR(0)][value:SR(8)] = 16B
-      case 27:
-        return { type: "math", meta: sp(d, 0), value: sp(d, 8) ?? "" };
-      // inlineMath: MathData 同レイアウトだが meta は常に空、value at 8
-      case 28:
-        return { type: "inlineMath", value: sp(d, 8) ?? "" };
-      // superscript / subscript: 子ノードのみ、type_data なし
-      case 33:
-        return { type: "superscript", children: kids(id) };
-      case 34:
-        return { type: "subscript", children: kids(id) };
-      default:
-        return { type: "unknown", _nodeType: ty };
-    }
-  }
-
-  return buildMdast(0) as md.Root;
+  return materialize(buf, KIND_MDAST, buildMdast) as md.Root;
 }
 
 // ======================================================================
-// HAST materializer
+// HAST
 // ======================================================================
-//
-// Element type_data:
-//   [tag_name:SR(8)][prop_count:u32(4)][_pad:u32(4)] = 16-byte header
-//   + prop_count × [name:SR(8)][value_type:u8(1)][_pad:3][value:SR(8)] (20B each)
-//
-// Text / Comment / Raw: [SR(8)]
+
+// wire_constants: 0=STRING, 1=BOOL_TRUE, 2=BOOL_FALSE,
+//                 3=SPACE_SEP(array), 4=COMMA_SEP(array), 5=INT, 6=NULL
+function propertyValue(valueType: number, value: string) {
+  switch (valueType) {
+    case 1:
+      return true;
+    case 2:
+      return false;
+    case 3:
+      return value ? value.split(" ") : [];
+    case 4:
+      return value ? value.split(",").map((s) => s.trim()) : [];
+    case 5:
+      return parseInt(value, 10);
+    case 6:
+      return null;
+    default:
+      return value;
+  }
+}
+
+const buildHast: Build = (nodeType, { kids, u8, u32, str }) => {
+  switch (nodeType) {
+    case 0:
+      return { type: "root", children: kids() };
+    // [tag_name:SR][prop_count:u32][_pad:u32]
+    //   + prop_count × [name:SR][value_type:u8][_pad:3][value:SR]
+    case 1: {
+      const properties: h.Properties = {};
+      for (let i = 0; i < u32(8); i++) {
+        const at = 16 + i * 20;
+        properties[str(at)] = propertyValue(u8(at + 8), str(at + 12));
+      }
+      return {
+        type: "element",
+        tagName: str(0),
+        properties,
+        children: kids(),
+      };
+    }
+    case 2:
+      return { type: "text", value: str(0) };
+    case 3:
+      return { type: "comment", value: str(0) };
+    case 4:
+      return { type: "doctype" };
+    case 5:
+      return { type: "raw", value: str(0) };
+    default:
+      return { type: "unknown", _nodeType: nodeType };
+  }
+};
 
 /** Deserialize the binary buffer returned by `HastHandle.to_buffer()` into an `h.Root` object. */
 export function materializeHastTree(buf: Uint8Array): h.Root {
-  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-  const base = buf.byteOffset;
-
-  const nodeSz = u32v(view, H_NODE_STRUCT_SZ);
-  const nodesOff = u32v(view, H_NODES_OFF);
-  const childrenOff = u32v(view, H_CHILDREN_OFF);
-  const childrenCnt = u32v(view, H_CHILDREN_COUNT);
-  const typeDataOff = u32v(view, H_TYPE_DATA_OFF);
-  const typeDataLen = u32v(view, H_TYPE_DATA_LEN);
-  const poolOff = u32v(view, H_POOL_OFF);
-  const poolLen = u32v(view, H_POOL_LEN);
-
-  const pool = new Uint8Array(buf.buffer, base + poolOff, poolLen);
-  const childArr = new Uint32Array(buf.buffer, base + childrenOff, childrenCnt);
-  const typeData = new Uint8Array(buf.buffer, base + typeDataOff, typeDataLen);
-
-  function nf(id: number, field: number): number {
-    return u32v(view, nodesOff + id * nodeSz + field);
-  }
-
-  function nodeTypeByte(id: number): number {
-    return view.getUint8(nodesOff + id * nodeSz + N_NODE_TYPE);
-  }
-
-  function dataSlice(id: number): Uint8Array {
-    const off = nf(id, N_DATA_OFFSET);
-    const len = nf(id, N_DATA_LEN);
-    return typeData.subarray(off, off + len);
-  }
-
-  function sp(data: Uint8Array, at: number): string | null {
-    const [off, len] = readSR(data, at);
-    return mkStr(pool, off, len);
-  }
-
-  function kids(id: number): unknown[] {
-    const start = nf(id, N_CHILDREN_START);
-    const count = nf(id, N_CHILDREN_COUNT);
-    const out: unknown[] = [];
-    for (let i = 0; i < count; i++) out.push(buildHast(childArr[start + i]));
-    return out;
-  }
-
-  function buildHast(id: number): unknown {
-    const node = buildHastNode(id);
-    if (node !== null && node !== undefined) {
-      const startLine = nf(id, N_START_LINE);
-      if (startLine !== 0) {
-        (node as Record<string, unknown>).position = {
-          start: {
-            line: startLine,
-            column: nf(id, N_START_COL),
-            offset: nf(id, N_START_OFFSET),
-          },
-          end: {
-            line: nf(id, N_END_LINE),
-            column: nf(id, N_END_COL),
-            offset: nf(id, N_END_OFFSET),
-          },
-        };
-      }
-    }
-    return node;
-  }
-
-  function buildHastNode(id: number): unknown {
-    const ty = nodeTypeByte(id);
-    const d = dataSlice(id);
-
-    switch (ty) {
-      case 0:
-        return { type: "root", children: kids(id) };
-      case 1: {
-        const tagName = sp(d, 0)!;
-        const propCount = new DataView(d.buffer, d.byteOffset + 8, 4).getUint32(
-          0,
-          true,
-        );
-        // wire_constants: 0=STRING, 1=BOOL_TRUE, 2=BOOL_FALSE,
-        //                 3=SPACE_SEP(array), 4=COMMA_SEP(array), 5=INT
-        const props: Record<string, unknown> = {};
-        for (let i = 0; i < propCount; i++) {
-          const at = 16 + i * 20;
-          const name = sp(d, at)!;
-          const vt = d[at + 8]; // value_type byte
-          const value = sp(d, at + 12);
-          if (vt === 1) {
-            props[name] = true;
-          } else if (vt === 2) {
-            props[name] = false;
-          } else if (vt === 3) {
-            props[name] = value != null ? value.split(" ") : [];
-          } else if (vt === 4) {
-            props[name] = value != null ? value.split(",").map((s) => s.trim()) : [];
-          } else if (vt === 5 && value != null) {
-            props[name] = parseInt(value, 10);
-          } else if (vt === 6) {
-            props[name] = null;
-          } else {
-            // PROP_STRING (0): 空文字列 (len=0) も有効な値
-            props[name] = value ?? "";
-          }
-        }
-        return {
-          type: "element",
-          tagName,
-          properties: props,
-          children: kids(id),
-        };
-      }
-      case 2:
-        return { type: "text", value: sp(d, 0) ?? "" };
-      case 3:
-        return { type: "comment", value: sp(d, 0) ?? "" };
-      case 4:
-        return { type: "doctype" };
-      case 5:
-        return { type: "raw", value: sp(d, 0) ?? "" };
-      default:
-        return { type: "unknown", _nodeType: ty };
-    }
-  }
-
-  return buildHast(0) as h.Root;
+  return materialize(buf, KIND_HAST, buildHast) as h.Root;
 }

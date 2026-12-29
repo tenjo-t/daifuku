@@ -7,7 +7,6 @@ import {
   mdastToHast,
 } from "../js/mod.ts";
 import { bench, do_not_optimize, group, run, summary } from "mitata";
-import { toHast } from "mdast-util-to-hast";
 import { toHtml } from "hast-util-to-html";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
@@ -158,9 +157,7 @@ function satteri_html(md: string): string {
 function precompute(md: string) {
   using mdast = markdownToMdast(md);
   const mdastJs = materializeMdastTree(mdast.to_buffer());
-  const hastJs = toHast(mdastJs);
-  const hastJs2 = mdastToHast(mdastJs);
-  return { mdastJs, hastJs, hastJs2 };
+  return { mdastJs, hastJs: mdastToHast(mdastJs) };
 }
 
 const preLarge = precompute(LARGE);
@@ -201,7 +198,7 @@ summary(() =>
       do_not_optimize(materializeMdastTree(mdast.to_buffer()));
     }).baseline(true);
     bench(
-      "② mdast(js) → hast(js) [custom]",
+      "② mdast(js) → hast(js) [mdast-util-to-hast]",
       () => do_not_optimize(mdastToHast(preLarge.mdastJs)),
     );
     bench(

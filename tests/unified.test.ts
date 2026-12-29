@@ -1,7 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { unified } from "unified";
+import rehypeKatex from "rehype-katex";
+import rehypeSlug from "rehype-slug";
 import rehypeStringify from "rehype-stringify";
+import remarkDirective from "remark-directive";
+import remarkGfm from "remark-gfm";
+import { remarkAlert } from "remark-github-blockquote-alert";
+import remarkMath from "remark-math";
+import remarkParse from "remark-parse";
+import remarkRehype from "remark-rehype";
+import { visit } from "unist-util-visit";
 import type { Code, Heading, Root as MdastRoot, Table, Text } from "mdast";
 import type { Root as HastRoot } from "hast";
 import { markdownParse, mdastToHast } from "../js/unified.ts";
@@ -90,4 +99,53 @@ test("full pipeline", async (t) => {
     assert.match(html, /<table>/);
     assert.match(html, /<td>1<\/td>/);
   });
+});
+
+test("既存プラグインの出力が remark と一致する", async (t) => {
+  /** `:::note` を `<aside>` にする、remark-directive の README と同じ形のプラグイン。 */
+  const directiveToAside = () => (tree: MdastRoot) => {
+    visit(tree, (node) => {
+      if (node.type === "containerDirective") {
+        node.data = { hName: "aside", hProperties: { className: [node.name] } };
+      }
+    });
+  };
+
+  const source = [
+    "# Héllo 😀",
+    "> [!NOTE]\n> alert",
+    "a $x^2$",
+    "$$\ny\n$$",
+    ":::note\nhi\n:::",
+    "| a |\n|:-:|\n| ~~b~~ |",
+  ].join("\n\n");
+
+  const expected = String(
+    await unified()
+      .use(remarkParse).use(remarkGfm).use(remarkMath).use(remarkDirective)
+      .use(remarkAlert).use(directiveToAside)
+      .use(remarkRehype)
+      .use(rehypeSlug).use(rehypeKatex).use(rehypeStringify)
+      .process(source),
+  );
+  const parse = () =>
+    unified()
+      .use(markdownParse, { gfm: true, math: true, directive: true })
+      .use(remarkAlert).use(directiveToAside);
+
+  await t.test("mdastToHast", async () => {
+    const actual = await parse().use(mdastToHast)
+      .use(rehypeSlug).use(rehypeKatex).use(rehypeStringify).process(source);
+    assert.equal(String(actual), expected);
+  });
+
+  await t.test("remark-rehype", async () => {
+    const actual = await parse().use(remarkRehype)
+      .use(rehypeSlug).use(rehypeKatex).use(rehypeStringify).process(source);
+    assert.equal(String(actual), expected);
+  });
+
+  assert.match(expected, /<aside class="note">/);
+  assert.match(expected, /markdown-alert-note/);
+  assert.match(expected, /class="katex"/);
 });

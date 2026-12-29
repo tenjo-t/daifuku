@@ -69,6 +69,32 @@ const mdastJs = materializeMdastTree(mdast.to_buffer()); // md.Root
 const hastJs = mdastToHast(mdastJs); // h.Root
 ```
 
+The trees have the same shape and positions as the trees that remark produces.
+
+## Using remark and rehype plugins
+
+`@tenjot/daifuku/unified` replaces `remark-parse` in a [unified](https://unifiedjs.com/) pipeline. This example adds heading IDs and highlights code with [Shiki](https://shiki.style/):
+
+```ts
+import { unified } from "unified";
+import rehypeShiki from "@shikijs/rehype";
+import rehypeSlug from "rehype-slug";
+import rehypeStringify from "rehype-stringify";
+import { markdownParse, mdastToHast } from "@tenjot/daifuku/unified";
+
+const file = await unified()
+  .use(markdownParse, { gfm: true })
+  .use(mdastToHast)
+  .use(rehypeSlug)
+  .use(rehypeShiki, { theme: "vitesse-dark" })
+  .use(rehypeStringify)
+  .process("# Hello\n\n```js\nconst x = 1;\n```");
+
+console.log(String(file));
+```
+
+Plugins that transform a tree work without changes. Do not add plugins that extend the `remark-parse` syntax, such as `remark-gfm`, `remark-math`, and `remark-directive`. Turn on the matching daifuku option instead.
+
 ## Building from source
 
 Requires [Rust](https://www.rust-lang.org/tools/install) and [Node.js](https://nodejs.org/) 24 or later. The tests run the TypeScript sources directly, and the sources use `using` declarations that Node.js 22 cannot parse.
@@ -79,12 +105,11 @@ npm run build
 npm test
 ```
 
-`npm run build` runs these three steps, which you can also run one at a time:
+`npm run build` runs these two steps, which you can also run one at a time:
 
 | Command | Output |
 |---|---|
 | `npm run build:wasm` | WASM and its JS glue code in `wasm/` |
-| `npm run build:syntaxes` | Syntax definitions from GitHub in `syntaxes/` |
 | `npm run build:js` | JavaScript and type declarations in `dist/` |
 
 ## License
