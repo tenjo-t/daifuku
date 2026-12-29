@@ -74,6 +74,35 @@ function parseSyntaxHeader(
   return { name, extensions: [] };
 }
 
+// ---------- Patches ----------
+
+/**
+ * Fixes applied to upstream syntaxes, keyed by output path. `from` must occur exactly
+ * once, so that a change of the upstream ref cannot silently drop a fix.
+ */
+const PATCHES: Record<string, { from: string; to: string }> = {
+  // `line_ending_ahead` skips a block comment, while `line_continuation_lookahead` reads
+  // the "/" of the same comment as a division operator. For `a /* b */` at the end of a
+  // line, the two contexts `set` each other without consuming anything, and syntect only
+  // detects such loops for push/pop. Exclude comments from the continuation operators.
+  "01_Packages/JavaScript/JavaScript.sublime-syntax": {
+    from: "(?! \\+\\+ | -- )",
+    to: "(?! \\+\\+ | -- | /[/*] )",
+  },
+};
+
+function applyPatch(relPath: string, content: string): string {
+  const patch = PATCHES[relPath];
+  if (!patch) return content;
+  const parts = content.split(patch.from);
+  if (parts.length !== 2) {
+    throw new Error(
+      `Patch target found ${parts.length - 1} times (expected 1): ${relPath}`,
+    );
+  }
+  return parts.join(patch.to);
+}
+
 // ---------- Collection helper ----------
 
 interface TreeEntry {
@@ -108,15 +137,16 @@ async function collectSyntaxes(
   let count = 0;
   for (const entry of syntaxFiles) {
     const stripped = prefix ? entry.path.slice(prefix.length) : entry.path;
-    // Replace whitespace with underscores so paths are URL-safe
-    const sanitized = stripped.replace(/\s+/g, "_");
+    // Replace whitespace and "#" so paths are URL-safe ("#" would start a fragment)
+    const sanitized = stripped.replace(/\s+/g, "_").replace(/#/g, "sharp");
     // outSubDir is prepended only when non-empty (sublimehq/Packages needs it;
     // bat entries already include the subdir in their path after prefix-stripping)
     const relPath = outSubDir ? `${outSubDir}/${sanitized}` : sanitized;
     const outPath = `${OUT_DIR}/${relPath}`;
 
+    const encodedPath = entry.path.split("/").map(encodeURIComponent).join("/");
     const rawUrl =
-      `https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${entry.path}`;
+      `https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${encodedPath}`;
     let content: string;
     try {
       content = await fetchText(rawUrl);
@@ -138,7 +168,7 @@ async function collectSyntaxes(
     if (lastSlash > 0) {
       await mkdir(outPath.slice(0, lastSlash), { recursive: true });
     }
-    await writeFile(outPath, content);
+    await writeFile(outPath, applyPatch(relPath, content));
 
     const tokens = new Set<string>();
     if (name) tokens.add(name.toLowerCase());
@@ -178,11 +208,13 @@ console.log(`  ${pkgCount} files saved to ${OUT_DIR}/01_Packages/`);
 
 // 2. bat's 02_Extra (fills gaps — TypeScript, Dart, Nim, etc. not in sublimehq/Packages)
 // bat paths after stripping "assets/syntaxes/" already include "02_Extra/", so outSubDir = ""
-console.log("\nFetching 02_Extra from sharkdp/bat…");
+// Pinned so that the output does not depend on when this script runs.
+const BAT_REF = "8e3bc87e67a7b4f84b3e23a3a1e7de32dd0ab274";
+console.log(`\nFetching 02_Extra from sharkdp/bat @ ${BAT_REF}…`);
 const batCount = await collectSyntaxes(
   "sharkdp",
   "bat",
-  "HEAD",
+  BAT_REF,
   "assets/syntaxes/",
   "",
   manifest,

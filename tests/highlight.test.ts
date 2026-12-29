@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
   hastHandleToHtml,
   highlightCodeBlocks,
@@ -76,6 +77,18 @@ test("highlightCodeBlocks", async (t) => {
     assert.match(html, /const/);
   });
 
+  for (const lang of ["cs", "c#"]) {
+    await t.test(`bundled C# syntax is used for "${lang}"`, async () => {
+      using mdast = markdownToMdast(`\`\`\`${lang}\nclass A {}\n\`\`\``);
+      using highlighted = await highlightCodeBlocks(mdast);
+
+      const tree = materializeMdastTree(highlighted.to_buffer());
+      const html = (tree.children[0] as { type: string; value: string }).value;
+      // Plain text is emitted as a single span; a real syntax splits the tokens.
+      assert.match(html, />class ?<\/span>/);
+    });
+  }
+
   await t.test("custom loader is called for unknown language", async () => {
     const called: string[] = [];
     using mdast = markdownToMdast("```mylang\nfoo bar\n```");
@@ -90,4 +103,39 @@ test("highlightCodeBlocks", async (t) => {
     const tree = materializeMdastTree(highlighted.to_buffer());
     assert.deepEqual(tree.children[0].type, "html");
   });
+});
+
+// An endless loop inside WebAssembly blocks the event loop, so a test timeout cannot
+// stop it. Highlight in a child process that can be killed instead.
+function highlightInChild(markdown: string): string {
+  const script = `
+    import { highlightCodeBlocks, markdownToMdast, materializeMdastTree } from
+      ${JSON.stringify(new URL("../js/mod.ts", import.meta.url).href)};
+    const mdast = markdownToMdast(process.argv[1]);
+    const tree = materializeMdastTree((await highlightCodeBlocks(mdast)).to_buffer());
+    process.stdout.write(tree.children[0].value);
+  `;
+  const { status, signal, stdout, stderr } = spawnSync(
+    process.execPath,
+    ["--input-type=module", "-e", script, "--", markdown],
+    { encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL" },
+  );
+  assert.equal(signal, null, "highlighting did not finish in time");
+  assert.equal(status, 0, stderr);
+  return stdout.replace(/<[^>]*>/g, "").trim();
+}
+
+test("js block comment at the end of a line does not loop forever", async (t) => {
+  const cases = {
+    "after an expression": "a /** b */",
+    "unterminated on the line": "a /* b\n*/ + c",
+    "indented after a return statement":
+      "function f() {\n  return start\n\n  /** @type {State} */\n  function open() {}\n}",
+    "after a variable declaration": "let a = 1 /* b */\nlet c",
+  };
+  for (const [name, code] of Object.entries(cases)) {
+    await t.test(name, () => {
+      assert.equal(highlightInChild("```js\n" + code + "\n```"), code);
+    });
+  }
 });
