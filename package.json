@@ -1,6 +1,6 @@
 {
   "name": "@tenjot/daifuku",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "description": "A fast, CommonMark-compliant Markdown processing pipeline compiled to WebAssembly.",
   "license": "MIT",
   "repository": {
