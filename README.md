@@ -2,7 +2,7 @@
 
 A fast, CommonMark-compliant Markdown processing pipeline compiled to WebAssembly.
 
-Markdown → MDAST → HAST → HTML / plain text, exposed as four independent functions that can be called at any stage.
+Markdown → MDAST → HAST → HTML / plain text, exposed as four independent functions that can be called at any stage. `markdownToHtml` converts Markdown to HTML in one call.
 
 ## Installation
 
@@ -13,6 +13,15 @@ npm install @tenjot/daifuku
 ```
 
 ## Quick start
+
+```ts
+import { markdownToHtml } from "@tenjot/daifuku";
+
+console.log(markdownToHtml("# Hello, *world*!"));
+// → <h1>Hello, <em>world</em>!</h1>
+```
+
+`markdownToHtml` is the fastest way to get HTML. To use the result of an intermediate step, call the steps separately:
 
 ```ts
 import {
@@ -43,7 +52,7 @@ Handles are Rust-owned objects. Use the `using` declaration (explicit resource m
 
 ## GFM and other extensions
 
-All extensions are disabled by default. Pass an `Options` object as the second argument to enable them.
+All extensions are disabled by default. Pass an `Options` object as the second argument of `markdownToHtml` or `markdownToMdast` to enable them.
 
 ```ts
 // Enable all GFM features at once

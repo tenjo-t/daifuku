@@ -13,7 +13,7 @@ daifuku は「satteri の Rust コア」と「unified の JS 資産」をつな�
 - satteri との違いは2点に絞る。WASM が唯一の実装で WASI / NAPI に依存しないことと、既存の remark / rehype プラグインがそのまま動くこと。
 - JS 側のツリーは、形も位置情報も remark と一致させる。基準は satteri ではなく remark の実際の出力とする。
 - JS で済む処理は unified の既存パッケージに任せ、自作しない。
-- satteri のクレートは定期的に最新へ更新する。バッファ形式が変わったら `js/arena-reader.ts` も合わせる。
+- satteri のクレートは定期的に最新へ更新する。バッファ形式が変わったら `js/arena-reader.ts` も合わせる。速い経路が増えていないかも確認する。
 
 次のものは作らない。
 
@@ -34,6 +34,7 @@ daifuku は「satteri の Rust コア」と「unified の JS 資産」をつな�
 | Markdown → MDAST | `satteri-pulldown-cmark` の `parse(source, options) -> (Arena<Mdast>, RefDefs)` |
 | MDAST → HAST | `satteri-ast::convert::mdast_arena_to_hast_arena(&Arena<Mdast>) -> Arena<Hast>` |
 | HAST → HTML | `satteri-ast::hast::hast_arena_to_html(&Arena<Hast>) -> String` |
+| Markdown → HTML | `arena_build::parse_no_positions` と `satteri-ast::mdast_to_html` |
 | HAST → Text | `satteri-ast::hast::text_content(&Arena<Hast>, node_id: u32) -> String` |
 
 - CommonMark 準拠度が最優先事項。速度のために準拠度を落とす変更は行わない。
@@ -67,5 +68,6 @@ npm test
 
 - Rust 側は `wasm-bindgen` の関数シグネチャで `Result<String, JsValue>` を返し、パース/デシリアライズ失敗時は握りつぶさず JS 側にエラーメッセージを伝える。
 - 4つの変換関数(`markdown_to_mdast` / `mdast_to_hast` / `hast_to_html` / `hast_to_text`)は独立して呼び出せる状態を維持する。内部で勝手にパイプライン全体を1関数にまとめない(用途によって途中段階だけ使いたいケースがあるため)。
+- 例外は `markdown_to_html` だけとする。位置情報の計算と HAST の作成を省けるため、段階ごとの呼び出しより速い。出力は段階ごとの変換と一致させ、`tests/commonmark_test.ts` で検証する。
 - 新しい Markdown 拡張機能(テーブル、脚注等)を有効化する際は `Options` の変更のみで対応し、パーサー自体には手を入れない。
 - テストは CommonMark spec test スイートを基準に追加・確認する。`tests/commonmark_test.ts` は Rust 経路と JS 経路の両方で全652例を検証する。

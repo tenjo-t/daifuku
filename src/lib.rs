@@ -1,7 +1,7 @@
 mod json;
 
 use satteri_arena::{Arena, Hast, Mdast};
-use satteri_ast::{convert, hast};
+use satteri_ast::{convert, hast, mdast_to_html};
 use satteri_pulldown_cmark::{arena_build, Options};
 use wasm_bindgen::prelude::*;
 
@@ -41,14 +41,23 @@ impl HastHandle {
     }
 }
 
+fn parse_options(bits: Option<u32>) -> Options {
+    Options::from_bits_truncate(bits.unwrap_or(0))
+}
+
 /// Parse Markdown into an MDAST handle. `options` is an `Options` bitflags value (defaults to 0).
 #[wasm_bindgen]
 pub fn markdown_to_mdast(source: &str, options: Option<u32>) -> Result<MdastHandle, JsValue> {
-    let opts = options
-        .map(|o| Options::from_bits_truncate(o))
-        .unwrap_or(Options::empty());
-    let (arena, _) = arena_build::parse(source, opts);
+    let (arena, _) = arena_build::parse(source, parse_options(options));
     Ok(MdastHandle(arena))
+}
+
+/// Convert Markdown to HTML without computing positions or building a HAST arena.
+/// The output is the same as that of the three separate steps.
+#[wasm_bindgen]
+pub fn markdown_to_html(source: &str, options: Option<u32>) -> Result<String, JsValue> {
+    let (arena, _) = arena_build::parse_no_positions(source, parse_options(options));
+    Ok(mdast_to_html(&arena))
 }
 
 /// Convert an MDAST handle into a HAST handle.

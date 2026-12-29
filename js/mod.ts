@@ -13,13 +13,14 @@ import type {
 import {
   hast_to_html,
   hast_to_text,
+  markdown_to_html,
   markdown_to_mdast,
   mdast_to_hast,
 } from "../wasm/daifuku.js";
 import { materializeHastTree, materializeMdastTree } from "./arena-reader.ts";
 import { mdastToHast } from "./mdast-to-hast.ts";
 
-// satteri-pulldown-cmark の Options bitflags。markdown_to_mdast の第2引数に OR で渡す。
+// satteri-pulldown-cmark の Options bitflags。Rust 側の関数の第2引数に OR で渡す。
 const ParseOptions = {
   TABLES: 1 << 1,
   FOOTNOTES: 1 << 2,
@@ -92,14 +93,7 @@ export interface Options {
   githubAlerts?: boolean;
 }
 
-/**
- * Parse a Markdown string and return an MDAST handle.
- * The handle must be released with a `using` declaration or an explicit `.free()` call.
- */
-export function markdownToMdast(
-  source: string,
-  options?: Options,
-): MdastHandle {
+function toParseFlags(options?: Options): number {
   let opts = 0;
   if (options?.smartPunctuation === true) {
     opts |= ParseOptions.SMART_PUNCTUATION;
@@ -156,7 +150,26 @@ export function markdownToMdast(
 
   if (options?.githubAlerts) opts |= ParseOptions.GITHUB_ALERTS;
 
-  return markdown_to_mdast(source, opts);
+  return opts;
+}
+
+/**
+ * Parse a Markdown string and return an MDAST handle.
+ * The handle must be released with a `using` declaration or an explicit `.free()` call.
+ */
+export function markdownToMdast(
+  source: string,
+  options?: Options,
+): MdastHandle {
+  return markdown_to_mdast(source, toParseFlags(options));
+}
+
+/**
+ * Convert a Markdown string to an HTML string.
+ * This is faster than calling the separate steps, and the output is the same.
+ */
+export function markdownToHtml(source: string, options?: Options): string {
+  return markdown_to_html(source, toParseFlags(options));
 }
 
 export {

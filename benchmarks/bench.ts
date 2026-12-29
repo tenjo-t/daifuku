@@ -1,5 +1,6 @@
 import {
   hastHandleToHtml,
+  markdownToHtml,
   markdownToMdast,
   materializeHastTree,
   materializeMdastTree,
@@ -12,7 +13,7 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import rehypeStringify from "rehype-stringify";
-import { markdownToHtml } from "satteri";
+import { markdownToHtml as satteriToHtml } from "satteri";
 
 // ---- 初期化 ----
 
@@ -124,7 +125,7 @@ const G_LARGE = `large  (${byteLabel(LARGE)})`;
 
 // ---- ヘルパー ----
 
-function daifuku_html(md: string): string {
+function daifuku_steps(md: string): string {
   using mdast = markdownToMdast(md);
   using hast = mdastHandleToHastHandle(mdast);
   return hastHandleToHtml(hast);
@@ -148,8 +149,11 @@ function remark_html(md: string): string {
   return String(remarkProcessor.processSync(md));
 }
 
+// satteri は GFM などが既定で有効なので、CommonMark だけを処理する条件に揃える。
+const SATTERI_OPTIONS = { features: { gfm: false, frontmatter: false } };
+
 function satteri_html(md: string): string {
-  return (markdownToHtml(md) as { html: string }).html;
+  return (satteriToHtml(md, SATTERI_OPTIONS) as { html: string }).html;
 }
 
 // ---- ステップ分解用の事前計算 ----
@@ -173,8 +177,12 @@ for (
 ) {
   summary(() =>
     group(label, () => {
-      bench("daifuku → html", () => do_not_optimize(daifuku_html(input)))
+      bench("daifuku → html", () => do_not_optimize(markdownToHtml(input)))
         .baseline(true);
+      bench(
+        "daifuku → mdast → hast → html",
+        () => do_not_optimize(daifuku_steps(input)),
+      );
       bench(
         "daifuku → mdast+buf → html",
         () => do_not_optimize(daifuku_mdast_buf(input)),
